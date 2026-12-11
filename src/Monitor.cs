@@ -22,17 +22,19 @@ namespace Poe2Optimizer
         public string Line()
         {
             var sb = new StringBuilder();
-            sb.AppendFormat(CultureInfo.InvariantCulture, "{0,5:0}с  CPU {1,3:0}% (ядро-max {2,3:0}%)", Time, Math.Max(0, CpuTotal), Math.Max(0, CpuMaxCore));
-            if (EffMHz > 0) sb.AppendFormat(CultureInfo.InvariantCulture, "  {0:0} МГц", EffMHz);
+            string mhz = Loc.T("mon.mhz");
+            string mb = Loc.T("mon.mb");
+            sb.AppendFormat(CultureInfo.InvariantCulture, Loc.T("mon.line_cpu"), Time, Math.Max(0, CpuTotal), Math.Max(0, CpuMaxCore));
+            if (EffMHz > 0) sb.AppendFormat(CultureInfo.InvariantCulture, "  {0:0} {1}", EffMHz, mhz);
             if (GpuUtil >= 0) sb.AppendFormat(CultureInfo.InvariantCulture, "  |  GPU {0,3:0}%", GpuUtil);
             if (GpuTemp > 0) sb.AppendFormat(CultureInfo.InvariantCulture, " {0:0}°C", GpuTemp);
-            if (GpuClock > 0) sb.AppendFormat(CultureInfo.InvariantCulture, " {0:0} МГц", GpuClock);
-            if (GpuThermalThrottle) sb.Append(" [ТЕРМО-ТРОТТЛИНГ]");
-            else if (GpuPowerThrottle) sb.Append(" [лимит мощности]");
-            if (VramMB >= 0) sb.AppendFormat(CultureInfo.InvariantCulture, "  |  VRAM {0:0} МБ", VramMB);
-            if (RamAvailMB >= 0) sb.AppendFormat(CultureInfo.InvariantCulture, "  |  своб. ОЗУ {0:0} МБ", RamAvailMB);
-            if (PassiveLimit >= 0 && PassiveLimit < 100) sb.AppendFormat(CultureInfo.InvariantCulture, "  |  ACPI-лимит {0:0}%", PassiveLimit);
-            if (!GameRunning) sb.Append("  (игра не запущена)");
+            if (GpuClock > 0) sb.AppendFormat(CultureInfo.InvariantCulture, " {0:0} {1}", GpuClock, mhz);
+            if (GpuThermalThrottle) sb.Append(Loc.T("mon.throt"));
+            else if (GpuPowerThrottle) sb.Append(Loc.T("mon.pwrlm"));
+            if (VramMB >= 0) sb.AppendFormat(CultureInfo.InvariantCulture, "  |  VRAM {0:0} {1}", VramMB, mb);
+            if (RamAvailMB >= 0) sb.AppendFormat(CultureInfo.InvariantCulture, Loc.T("mon.freeram"), RamAvailMB);
+            if (PassiveLimit >= 0 && PassiveLimit < 100) sb.AppendFormat(CultureInfo.InvariantCulture, Loc.T("mon.acpi"), PassiveLimit);
+            if (!GameRunning) sb.Append(Loc.T("mon.nogame"));
             return sb.ToString();
         }
     }
@@ -152,7 +154,7 @@ namespace Poe2Optimizer
                     var s = Sensors.Read(r, sw.Elapsed.TotalSeconds, false);
                     samples.Add(s);
                     if (onSample != null) onSample(s);
-                    if (s.ZoneTempC >= 98) { r.ThrottleSummary = "Тест остановлен: температура достигла " + s.ZoneTempC.ToString("0") + " °C."; break; }
+                    if (s.ZoneTempC >= 98) { r.ThrottleSummary = Loc.F("mon.thr_stop", s.ZoneTempC.ToString("0")); break; }
                 }
             }
             finally { stop = true; foreach (var t in threads) t.Join(2000); }
@@ -172,7 +174,7 @@ namespace Poe2Optimizer
             var perf = samples.Where(x => x.EffMHz > 0).Select(x => x.EffMHz).ToList();
             if (perf.Count < 15)
             {
-                r.ThrottleSummary = cancelled ? "Тест прерван — данных мало." : "Не удалось прочитать частоту процессора (счётчики производительности недоступны).";
+                r.ThrottleSummary = cancelled ? Loc.T("mon.thr_cancel") : Loc.T("mon.thr_nodata");
                 return;
             }
             double peak = perf.Skip(1).Take(8).Average();
@@ -181,21 +183,21 @@ namespace Poe2Optimizer
             double drop = (peak - sustained) / peak * 100;
             bool passive = samples.Count(x => x.PassiveLimit >= 0 && x.PassiveLimit < 100) > samples.Count / 10;
             var sb = new StringBuilder();
-            sb.AppendFormat(CultureInfo.InvariantCulture, "Начальная частота: ~{0:0} МГц, через {1:0} с нагрузки: ~{2:0} МГц (минимум {3:0}). Просадка: {4:0.#}%.",
+            sb.AppendFormat(CultureInfo.InvariantCulture, Loc.T("mon.thr_stats"),
                 peak, samples.Last().Time, sustained, min, Math.Max(0, drop));
             var temps = samples.Where(x => x.ZoneTempC > 0).Select(x => x.ZoneTempC).ToList();
-            if (temps.Count > 0) sb.AppendFormat(CultureInfo.InvariantCulture, " Температура ACPI-зоны: до {0:0} °C.", temps.Max());
-            if (passive) sb.Append(" Windows фиксирует пассивный тепловой лимит (ACPI) — прямой признак перегрева.");
+            if (temps.Count > 0) sb.AppendFormat(CultureInfo.InvariantCulture, Loc.T("mon.thr_temp"), temps.Max());
+            if (passive) sb.Append(Loc.T("mon.thr_acpi"));
             if (drop > 15 || passive)
             {
                 r.CpuThrottleDetected = true;
-                sb.Append("\r\nВЕРДИКТ: обнаружен ТРОТТЛИНГ CPU. Включён анти-троттлинг (эффективный Turbo Boost и сниженный лимит FPS). Аппаратно: проверьте пыль, термопасту и кривую вентиляторов.");
-                if (r.CpuVendor == Vendor.Intel && !r.IsLaptop) sb.Append(" У Intel просадка через 30–60 с бывает и из-за лимита PL1 в BIOS.");
+                sb.Append(Loc.T("mon.thr_v_bad"));
+                if (r.CpuVendor == Vendor.Intel && !r.IsLaptop) sb.Append(Loc.T("mon.thr_v_intel"));
             }
             else if (drop > 7)
-                sb.Append("\r\nВЕРДИКТ: небольшая просадка частоты — норма для турбо-буста. Явного троттлинга нет.");
+                sb.Append(Loc.T("mon.thr_v_mild"));
             else
-                sb.Append("\r\nВЕРДИКТ: частота стабильна, троттлинга CPU нет. Охлаждение справляется.");
+                sb.Append(Loc.T("mon.thr_v_ok"));
             r.ThrottleSummary = sb.ToString();
         }
     }
@@ -257,13 +259,14 @@ namespace Poe2Optimizer
         {
             if (before == null || after == null) return "";
             var sb = new StringBuilder();
-            sb.AppendFormat("СРАВНЕНИЕ  «ДО» ({0:dd.MM HH:mm})  →  «ПОСЛЕ» ({1:dd.MM HH:mm}):\n", before.TakenAt, after.TakenAt);
-            AddDelta(sb, "  GPU средняя", before.GpuAvg, after.GpuAvg, "%", true);
-            AddDelta(sb, "  CPU общая", before.CpuAvg, after.CpuAvg, "%", true);
-            AddDelta(sb, "  CPU пик. ядро", before.CpuMaxCoreAvg, after.CpuMaxCoreAvg, "%", true);
-            AddDelta(sb, "  GPU макс. темп.", before.GpuTempMax, after.GpuTempMax, " °C", true);
-            AddDelta(sb, "  VRAM пик", before.VramMaxMB, after.VramMaxMB, " МБ", true);
-            AddDelta(sb, "  Своб. ОЗУ (мин.)", before.RamMinMB, after.RamMinMB, " МБ", false);
+            string mb = " " + Loc.T("mon.mb");
+            sb.Append(Loc.F("mon.cmp_hdr", before.TakenAt.ToString("dd.MM HH:mm"), after.TakenAt.ToString("dd.MM HH:mm")));
+            AddDelta(sb, Loc.T("mon.cmp_gpu"), before.GpuAvg, after.GpuAvg, "%", true);
+            AddDelta(sb, Loc.T("mon.cmp_cpu"), before.CpuAvg, after.CpuAvg, "%", true);
+            AddDelta(sb, Loc.T("mon.cmp_core"), before.CpuMaxCoreAvg, after.CpuMaxCoreAvg, "%", true);
+            AddDelta(sb, Loc.T("mon.cmp_temp"), before.GpuTempMax, after.GpuTempMax, " °C", true);
+            AddDelta(sb, Loc.T("mon.cmp_vram"), before.VramMaxMB, after.VramMaxMB, mb, true);
+            AddDelta(sb, Loc.T("mon.cmp_ram"), before.RamMinMB, after.RamMinMB, mb, false);
             return sb.ToString();
         }
 
@@ -272,7 +275,7 @@ namespace Poe2Optimizer
             if (a < 0 || b < 0) return;
             double diff = b - a;
             string sign = diff > 0.5 ? "+" : "";
-            string mark = Math.Abs(diff) < 1.0 ? "без изм." : ((lowerIsBetter ? diff < 0 : diff > 0) ? "лучше" : "выше");
+            string mark = Math.Abs(diff) < 1.0 ? Loc.T("mon.d_same") : ((lowerIsBetter ? diff < 0 : diff > 0) ? Loc.T("mon.d_better") : Loc.T("mon.d_worse"));
             sb.AppendFormat(CultureInfo.InvariantCulture, "{0,-20} {1:0}{3}  →  {2:0}{3}   ({4}{5:0}{3}, {6})\n",
                 label, a, b, unit, sign, diff, mark);
         }
@@ -291,7 +294,7 @@ namespace Poe2Optimizer
             {
                 r.LastBottleneck = Bottleneck.Unknown;
                 r.LastSnapshot = null;
-                return "Мало данных: игра должна быть запущена хотя бы 30–60 секунд (лучше 3–5 минут на карте). Собрано сэмплов с игрой: " + s.Count + ".";
+                return Loc.F("mon.low_data", s.Count);
             }
             Func<IEnumerable<double>, double> avg = xs => { var l = xs.Where(v => v >= 0).ToList(); return l.Count == 0 ? -1 : l.Average(); };
             Func<IEnumerable<double>, double> mx = xs => { var l = xs.Where(v => v >= 0).ToList(); return l.Count == 0 ? -1 : l.Max(); };
@@ -307,42 +310,42 @@ namespace Poe2Optimizer
             double passiveShare = s.Count(x => x.PassiveLimit >= 0 && x.PassiveLimit < 100) / (double)s.Count;
             long vramTotal = r.MainGpu.VramMB;
 
-            sb.AppendFormat(CultureInfo.InvariantCulture, "Сэмплов с игрой: {0} (~{1:0.#} мин).\r\n", s.Count, s.Count * 2 / 60.0);
-            sb.AppendFormat(CultureInfo.InvariantCulture, "GPU: средняя {0:0}%, 90-й перцентиль {1:0}%{2}\r\n", gpu, gpuP90, tempMax > 0 ? ", макс. темп. " + tempMax.ToString("0") + " °C" : "");
-            sb.AppendFormat(CultureInfo.InvariantCulture, "CPU: общая {0:0}%, пиковое ядро {1:0}%\r\n", cpu, core);
-            if (vramMax >= 0) sb.AppendFormat(CultureInfo.InvariantCulture, "VRAM: пик {0:0} МБ из {1} МБ\r\n", vramMax, vramTotal);
-            if (ramMin >= 0) sb.AppendFormat(CultureInfo.InvariantCulture, "ОЗУ: минимум свободной {0:0} МБ\r\n", ramMin);
+            sb.AppendFormat(CultureInfo.InvariantCulture, Loc.T("mon.s_cnt"), s.Count, s.Count * 2 / 60.0);
+            sb.AppendFormat(CultureInfo.InvariantCulture, Loc.T("mon.s_gpu"), gpu, gpuP90, tempMax > 0 ? Loc.F("mon.s_gtemp", tempMax.ToString("0")) : "");
+            sb.AppendFormat(CultureInfo.InvariantCulture, Loc.T("mon.s_cpu"), cpu, core);
+            if (vramMax >= 0) sb.AppendFormat(CultureInfo.InvariantCulture, Loc.T("mon.s_vram"), vramMax, vramTotal);
+            if (ramMin >= 0) sb.AppendFormat(CultureInfo.InvariantCulture, Loc.T("mon.s_ram"), ramMin);
 
             Bottleneck b;
             if (thermalShare > 0.1 || passiveShare > 0.1 || (r.MainGpu.Vendor == Vendor.Nvidia && tempMax >= 87))
             {
                 b = Bottleneck.Thermal;
-                sb.Append("\r\nВЕРДИКТ: ПЕРЕГРЕВ / ТРОТТЛИНГ. Железо сбрасывает частоты. Пересчитайте план — программа снизит лимит FPS и нагрузку.");
+                sb.Append(Loc.T("mon.v_therm"));
             }
             else if (vramTotal > 0 && vramMax >= vramTotal * 0.94)
             {
                 b = Bottleneck.Vram;
-                sb.Append("\r\nВЕРДИКТ: ПЕРЕПОЛНЕНИЕ ВИДЕОПАМЯТИ. Программа снизит качество текстур. Закройте браузер и оверлеи.");
+                sb.Append(Loc.T("mon.v_vram"));
             }
             else if (ramMin >= 0 && ramMin < 1200)
             {
                 b = Bottleneck.Ram;
-                sb.Append("\r\nВЕРДИКТ: НЕ ХВАТАЕТ ОЗУ. Система уходит в файл подкачки. Закройте фоновые программы.");
+                sb.Append(Loc.T("mon.v_ram"));
             }
             else if (gpu >= 92 || gpuP90 >= 98)
             {
                 b = Bottleneck.Gpu;
-                sb.Append("\r\nВЕРДИКТ: УПОР В ВИДЕОКАРТУ. Снизьте GI/тени/освещение, включите динамическое разрешение и апскейлинг (DLSS/FSR/XeSS).");
+                sb.Append(Loc.T("mon.v_gpu"));
             }
             else if (gpu >= 0 && gpu < 80 && core >= 80)
             {
                 b = Bottleneck.Cpu;
-                sb.Append("\r\nВЕРДИКТ: УПОР В ПРОЦЕССОР. Помогает Dynamic Culling, канал звука «low», опция «Откл. звук эффектов (=false)», XMP и приоритет «Выше среднего».");
+                sb.Append(Loc.T("mon.v_cpu"));
             }
             else
             {
                 b = Bottleneck.Balanced;
-                sb.Append("\r\nВЕРДИКТ: система сбалансирована, перегрева нет.");
+                sb.Append(Loc.T("mon.v_bal"));
             }
 
             r.LastSnapshot = new MonitorSnapshot

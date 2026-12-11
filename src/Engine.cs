@@ -15,7 +15,6 @@ namespace Poe2Optimizer
         public List<string> Keys = new List<string>();
     }
 
-    /// <summary>Применение оптимизации: проверки безопасности → бэкап → изменения → скрипт отката → отчёт.</summary>
     public static class Engine
     {
         static string AppliedStatePath { get { return Path.Combine(Util.AppDataRoot, "last_applied.txt"); } }
@@ -34,12 +33,12 @@ namespace Poe2Optimizer
             var res = new Result();
             if (GameLocator.IsGameRunning())
             {
-                res.Errors.Add("Path of Exile 2 запущена. Закройте игру и повторите — иначе при выходе она перезапишет конфиг.");
+                res.Errors.Add(Loc.T("eng.running"));
                 return res;
             }
             BackupSession s;
             try { s = BackupSession.Create(); }
-            catch (Exception ex) { res.Errors.Add("Не удалось создать папку бэкапа: " + ex.Message + ". Ничего не изменено."); return res; }
+            catch (Exception ex) { res.Errors.Add(Loc.F("eng.bak_err", ex.Message)); return res; }
             res.BackupDir = s.Dir;
 
             var changes = plan.Changes.Where(c => c.Enabled).ToList();
@@ -51,12 +50,13 @@ namespace Poe2Optimizer
                     GameOptimizer.Apply(r.Game.ConfigPath, changes);
                     foreach (var c in changes)
                     {
-                        string line = "Конфиг: " + c.Title + " (" + c.Key + "): " + c.OldValue + " → " + c.NewValue;
-                        s.Log.Add(line); res.Done.Add(line);
+                        string line = Loc.F("eng.cfg_line", c.Title, c.Key, c.OldValue, c.NewValue);
+                        s.Log.Add("Config: " + c.Key + ": " + c.OldValue + " -> " + c.NewValue);
+                        res.Done.Add(line);
                     }
                     SaveAppliedState(o, changes);
                 }
-                catch (Exception ex) { res.Errors.Add("Конфиг не изменён: " + ex.Message); }
+                catch (Exception ex) { res.Errors.Add(Loc.F("eng.cfg_err", ex.Message)); }
             }
 
             foreach (var t in tweaks.Where(x => x.Available && x.Recommended))
@@ -68,14 +68,14 @@ namespace Poe2Optimizer
                     res.Done.Add(t.Title);
                 }
                 catch (Exception ex) { res.Errors.Add(t.Title + ": " + ex.Message); }
-                if (s.Log.Count == before) s.Log.Add(t.Title + ": без изменений");
+                if (s.Log.Count == before) s.Log.Add(Loc.F("eng.no_chg", t.Title));
             }
 
             try { s.Finish(); }
-            catch (Exception ex) { res.Errors.Add("Ошибка записи скрипта отката: " + ex.Message); }
+            catch (Exception ex) { res.Errors.Add(Loc.F("eng.script_err", ex.Message)); }
             try
             {
-                res.ReportPath = Path.Combine(s.Dir, "ОТЧЁТ.txt");
+                res.ReportPath = Path.Combine(s.Dir, Loc.Current == "ru" ? "ОТЧЁТ.txt" : "REPORT.txt");
                 File.WriteAllText(res.ReportPath, Report.Build(r, plan, tweaks, res), new UTF8Encoding(true));
             }
             catch { }
@@ -152,7 +152,7 @@ namespace Poe2Optimizer
                 int removed = Util.ClearDirContents(d, out freed, out failed);
                 freedBytes += freed;
                 if (removed > 0) clearedDirs++;
-                if (failed > 0) errors.Add(Path.GetFileName(d) + ": пропущено " + Util.Plural(failed, "занятый файл", "занятых файла", "занятых файлов"));
+                if (failed > 0) errors.Add(Loc.F("eng.skip_busy", Path.GetFileName(d), Loc.Plural(failed, "pl.busy")));
             }
             r.Game.ShaderCacheDirs.RemoveAll(d => !Directory.Exists(d));
             r.Game.ShaderCacheBreakdown.Clear();
@@ -169,35 +169,35 @@ namespace Poe2Optimizer
 
         public static string SummarizeBackup(string dir, bool isOriginal)
         {
-            if (isOriginal) return "Полный откат всего, что программа когда-либо меняла";
+            if (isOriginal) return Loc.T("eng.sum_orig");
             try
             {
                 string logPath = Path.Combine(dir, "changes.log");
                 if (File.Exists(logPath))
                 {
                     var lines = File.ReadAllLines(logPath);
-                    int cfg = lines.Count(l => l.StartsWith("Конфиг:", StringComparison.OrdinalIgnoreCase));
-                    int reset = lines.Count(l => l.IndexOf("сброшен к заводскому", StringComparison.OrdinalIgnoreCase) >= 0);
-                    int reg = lines.Count(l => l.IndexOf("Реестр", StringComparison.OrdinalIgnoreCase) >= 0 || l.IndexOf("HKCU", StringComparison.OrdinalIgnoreCase) >= 0 || l.IndexOf("HKLM", StringComparison.OrdinalIgnoreCase) >= 0);
-                    int pwr = lines.Count(l => l.IndexOf("Схема питания", StringComparison.OrdinalIgnoreCase) >= 0 || l.IndexOf("Boost", StringComparison.OrdinalIgnoreCase) >= 0);
-                    int shd = lines.Count(l => l.IndexOf("кэш шейдеров", StringComparison.OrdinalIgnoreCase) >= 0);
-                    if (reset > 0) return "Сброс конфига игры к заводским";
+                    int cfg = lines.Count(l => l.StartsWith("Конфиг:", StringComparison.OrdinalIgnoreCase) || l.StartsWith("Config:", StringComparison.OrdinalIgnoreCase));
+                    int reset = lines.Count(l => l.IndexOf("сброшен к заводскому", StringComparison.OrdinalIgnoreCase) >= 0 || l.IndexOf("reset to default", StringComparison.OrdinalIgnoreCase) >= 0);
+                    int reg = lines.Count(l => l.IndexOf("Реестр", StringComparison.OrdinalIgnoreCase) >= 0 || l.IndexOf("HKCU", StringComparison.OrdinalIgnoreCase) >= 0 || l.IndexOf("HKLM", StringComparison.OrdinalIgnoreCase) >= 0 || l.IndexOf("HKEY_", StringComparison.OrdinalIgnoreCase) >= 0);
+                    int pwr = lines.Count(l => l.IndexOf("Схема питания", StringComparison.OrdinalIgnoreCase) >= 0 || l.IndexOf("Boost", StringComparison.OrdinalIgnoreCase) >= 0 || l.IndexOf("power", StringComparison.OrdinalIgnoreCase) >= 0);
+                    int shd = lines.Count(l => l.IndexOf("кэш шейдеров", StringComparison.OrdinalIgnoreCase) >= 0 || l.IndexOf("shader", StringComparison.OrdinalIgnoreCase) >= 0 || l.IndexOf("DXCache", StringComparison.OrdinalIgnoreCase) >= 0 || l.IndexOf("着色器", StringComparison.OrdinalIgnoreCase) >= 0 || l.IndexOf("셰이더", StringComparison.OrdinalIgnoreCase) >= 0 || l.IndexOf("シェーダー", StringComparison.OrdinalIgnoreCase) >= 0);
+                    if (reset > 0) return Loc.T("eng.sum_reset");
                     var parts = new List<string>();
-                    if (cfg > 0) parts.Add(Util.Plural(cfg, "изменение конфига", "изменения конфига", "изменений конфига"));
-                    if (reg + pwr > 0) parts.Add(Util.Plural(reg + pwr, "системный твик", "системных твика", "системных твиков"));
-                    if (shd > 0) parts.Add("очистка шейдеров");
+                    if (cfg > 0) parts.Add(Loc.Plural(cfg, "pl.cfg"));
+                    if (reg + pwr > 0) parts.Add(Loc.Plural(reg + pwr, "pl.tw"));
+                    if (shd > 0) parts.Add(Loc.T("eng.sum_shd"));
                     if (parts.Count > 0) return string.Join(" · ", parts);
                 }
             }
             catch { }
-            return "Состояние перед применением оптимизации";
+            return Loc.T("eng.sum_def");
         }
 
         public static bool RunRestore(string dir, out string error)
         {
             error = null;
             string ps1 = Path.Combine(dir, "restore.ps1");
-            if (!File.Exists(ps1)) { error = "В папке нет restore.ps1"; return false; }
+            if (!File.Exists(ps1)) { error = Loc.T("eng.no_ps1"); return false; }
             try
             {
                 var psi = new ProcessStartInfo("powershell.exe", "-NoProfile -ExecutionPolicy Bypass -File \"" + ps1 + "\"");
@@ -210,13 +210,13 @@ namespace Poe2Optimizer
 
         public static string ResetGameConfig(SystemReport r)
         {
-            if (GameLocator.IsGameRunning()) throw new Exception("Закройте Path of Exile 2.");
-            if (!File.Exists(r.Game.ConfigPath)) throw new Exception("Конфиг не найден — игра уже на заводских настройках.");
+            if (GameLocator.IsGameRunning()) throw new Exception(Loc.T("eng.close"));
+            if (!File.Exists(r.Game.ConfigPath)) throw new Exception(Loc.T("eng.no_cfg"));
             var s = BackupSession.Create();
             s.BackupIni(r.Game.ConfigPath);
             string renamed = r.Game.ConfigPath + ".reset_" + DateTime.Now.ToString("yyyyMMdd_HHmmss") + ".bak";
             File.Move(r.Game.ConfigPath, renamed);
-            s.Log.Add("Конфиг сброшен к заводскому (переименован в " + Path.GetFileName(renamed) + ")");
+            s.Log.Add("Config reset to default (renamed to " + Path.GetFileName(renamed) + ")");
             s.Finish();
             try { if (File.Exists(AppliedStatePath)) File.Delete(AppliedStatePath); } catch { }
             return s.Dir;
@@ -227,7 +227,13 @@ namespace Poe2Optimizer
     {
         static string Sev(Severity s)
         {
-            switch (s) { case Severity.Ok: return "[OK]       "; case Severity.Warning: return "[Внимание] "; case Severity.Critical: return "[Критично] "; default: return "[Инфо]     "; }
+            switch (s)
+            {
+                case Severity.Ok: return Loc.T("rep.sev_ok");
+                case Severity.Warning: return Loc.T("rep.sev_warn");
+                case Severity.Critical: return Loc.T("rep.sev_crit");
+                default: return Loc.T("rep.sev_info");
+            }
         }
 
         public static string Findings(SystemReport r)
@@ -249,7 +255,7 @@ namespace Poe2Optimizer
             sb.AppendLine();
             foreach (var s in plan.Sheet)
             {
-                string status = s.WillChange ? "будет изменено" : s.AlreadyOk ? "уже оптимально" : s.Note;
+                string status = s.WillChange ? Loc.T("rep.will") : s.AlreadyOk ? Loc.T("rep.ok") : s.Note;
                 sb.AppendLine(string.Format("{0,-42} {1,-30} [{2}]", s.Title, s.Value, status));
                 sb.AppendLine("      " + s.Reason);
             }
@@ -259,29 +265,29 @@ namespace Poe2Optimizer
         public static string Build(SystemReport r, Plan plan, List<Tweak> tweaks, Engine.Result res)
         {
             var sb = new StringBuilder();
-            sb.AppendLine("POE2 OPTIMIZER (UNOFFICIAL) — ОТЧЁТ");
-            sb.AppendLine("Неофициальная утилита. Не аффилирована с Grinding Gear Games (GGG).");
-            sb.AppendLine("Дата: " + DateTime.Now.ToString("dd.MM.yyyy HH:mm"));
+            sb.AppendLine(Loc.T("rep.title"));
+            sb.AppendLine(Loc.T("rep.sub"));
+            sb.AppendLine(Loc.F("rep.date", DateTime.Now.ToString("dd.MM.yyyy HH:mm")));
             sb.AppendLine(new string('=', 70));
             sb.AppendLine();
-            sb.AppendLine("СИСТЕМА И НЮАНСЫ");
+            sb.AppendLine(Loc.T("rep.sec_sys"));
             sb.AppendLine(Findings(r));
-            if (r.ThrottleTested) { sb.AppendLine("ТЕСТ ТРОТТЛИНГА"); sb.AppendLine(r.ThrottleSummary); sb.AppendLine(); }
-            if (r.MonitorDone) { sb.AppendLine("МОНИТОРИНГ ИГРЫ"); sb.AppendLine(r.MonitorSummary); sb.AppendLine(); }
-            if (plan != null) { sb.AppendLine("НАСТРОЙКИ ИГРЫ"); sb.AppendLine(Sheet(plan)); }
+            if (r.ThrottleTested) { sb.AppendLine(Loc.T("rep.sec_thr")); sb.AppendLine(r.ThrottleSummary); sb.AppendLine(); }
+            if (r.MonitorDone) { sb.AppendLine(Loc.T("rep.sec_mon")); sb.AppendLine(r.MonitorSummary); sb.AppendLine(); }
+            if (plan != null) { sb.AppendLine(Loc.T("rep.sec_game")); sb.AppendLine(Sheet(plan)); }
             if (res != null)
             {
-                sb.AppendLine("ВЫПОЛНЕНО");
+                sb.AppendLine(Loc.T("rep.sec_done"));
                 foreach (var d in res.Done) sb.AppendLine("  ✓ " + d);
                 foreach (var e in res.Errors) sb.AppendLine("  ✕ " + e);
                 sb.AppendLine();
-                sb.AppendLine("ОТКАТ: закройте игру и запустите RESTORE.cmd в папке:");
+                sb.AppendLine(Loc.T("rep.undo"));
                 sb.AppendLine("  " + res.BackupDir);
-                sb.AppendLine("Полный откат к заводскому состоянию: " + BackupSession.OriginalDir + "\\RESTORE.cmd");
+                sb.AppendLine(Loc.F("rep.undo_orig", BackupSession.OriginalDir));
             }
             else if (tweaks != null)
             {
-                sb.AppendLine("СИСТЕМНЫЕ ОПТИМИЗАЦИИ");
+                sb.AppendLine(Loc.T("rep.sec_tw"));
                 foreach (var t in tweaks)
                     sb.AppendLine((t.Available ? (t.Recommended ? "  [x] " : "  [ ] ") : "  [-] ") + t.Title + (t.Available ? "" : " (" + t.UnavailableReason + ")"));
             }

@@ -5,7 +5,7 @@ using System.Text.RegularExpressions;
 
 namespace Poe2Optimizer
 {
-    /// <summary>Движок правил: подбирает настройки PoE 2 под железо. Меняет только ключи, которые уже есть в конфиге, сохраняя их формат.</summary>
+    /// <summary>Rule engine: picks PoE 2 settings for detected hardware. Edits only keys already present in the config, preserving their format.</summary>
     public static class GameOptimizer
     {
         static readonly string[] K_Renderer = { "renderer_type", "renderer" };
@@ -39,24 +39,25 @@ namespace Poe2Optimizer
         static readonly string[] K_Filter = { "texture_filtering", "anisotropic_filtering" };
         static readonly string[] K_Upscale = { "upscale", "upscaling", "upscale_mode", "upscaler", "upscaling_mode", "upscaling_method" };
 
-        // Звуковые ключи PoE 2: значение "false" полностью отключает декодирование канала на CPU (в отличие от громкости 0)
         static readonly string[] K_SndChannels = { "channel_count" };
         static readonly string[] K_SndReverb = { "reverb_enabled2", "reverb_enabled" };
         static readonly string[] K_SndEffects = { "sound_effects_volume2", "sound_effects_volume" };
         static readonly string[] K_SndAmbient = { "ambient_sound_volume2", "ambient_sound_volume" };
         static readonly string[] K_SndMusic = { "music_volume2", "music_volume" };
 
-        static readonly string[] LvlRu = { "Выкл", "Низко", "Средне", "Высоко" };
+        static readonly string[] LvlKeys = { "lvl.off", "lvl.low", "lvl.med", "lvl.high" };
         static readonly string[] NumericZeroIsMin = { "global_illumination_detail", "antialias_mode", "light_quality", "water_detail", "screenspace_effects", "screenspace_effects_resolution" };
+
+        static string LvlName(Lvl lvl) { return Loc.T(LvlKeys[(int)lvl]); }
 
         public static string ProfileRu(Profile p)
         {
             switch (p)
             {
-                case Profile.Balanced: return "Баланс";
-                case Profile.Endgame: return "Карты / Breach";
-                case Profile.WeakPc: return "Слабый ПК";
-                default: return "Максимум FPS";
+                case Profile.Balanced: return Loc.T("prof.bal");
+                case Profile.Endgame: return Loc.T("prof.end");
+                case Profile.WeakPc: return Loc.T("prof.weak");
+                default: return Loc.T("prof.max_full");
             }
         }
 
@@ -67,9 +68,9 @@ namespace Poe2Optimizer
             if (r.Game.ConfigExists)
             {
                 try { ini = IniFile.Load(r.Game.ConfigPath); }
-                catch (Exception ex) { plan.Notes.Add("Не удалось прочитать конфиг: " + ex.Message); }
+                catch (Exception ex) { plan.Notes.Add(Loc.F("go.err_read", ex.Message)); }
             }
-            if (ini == null) plan.Notes.Add("Конфиг игры не найден: ниже — лист настроек, которые нужно выставить вручную в меню игры (или запустите игру один раз и пересканируйте).");
+            if (ini == null) plan.Notes.Add(Loc.T("go.no_cfg"));
 
             var g = r.MainGpu;
             int R = r.Display.Refresh;
@@ -79,17 +80,17 @@ namespace Poe2Optimizer
             bool weakPc = o.Profile == Profile.WeakPc;
             bool cleanScreen = o.CleanScreen || endgame || weakPc;
 
-            // ---------- Эффективный класс GPU ----------
+            // Effective GPU tier
             int gpu = g.Tier;
             if (r.Display.Width >= 3800) gpu -= 1;
-            else if (r.Display.Width >= 3400 && gpu < 5) gpu -= 1;   // ultrawide 1440p
+            else if (r.Display.Width >= 3400 && gpu < 5) gpu -= 1;
             if (r.LastBottleneck == Bottleneck.Gpu) gpu -= 1;
             if (anti) gpu -= 1;
             gpu = Clamp(gpu, 1, 5);
             int q = weakPc ? 1 : endgame ? Math.Max(1, gpu - 2) : balanced ? gpu + 1 : Math.Max(1, gpu - 1);
             bool cpuWeak = weakPc || endgame || r.CpuTier <= 2 || r.LastBottleneck == Bottleneck.Cpu;
 
-            // ---------- Лимит FPS ----------
+            // FPS cap
             int cap = R >= 100 ? R - 3 : R;
             if (weakPc) cap = Math.Min(cap, R >= 100 ? 60 : R);
             else if (anti)
@@ -102,16 +103,16 @@ namespace Poe2Optimizer
             plan.FpsCap = cap;
             int bgCap = (anti || weakPc) ? 15 : 30;
 
-            // ---------- Рендерер ----------
+            // Renderer
             string renderer;
             string rendReason;
             bool oldGpu = !g.IsIntegrated && (g.PerfIndex < 30 || (g.VramMB > 0 && g.VramMB < 2500));
-            if (oldGpu || (g.IsIntegrated && g.Vendor == Vendor.Intel)) { renderer = "DirectX11"; rendReason = "Слабая/старая видеокарта: DX11 стабильнее и меньше нагружает видеопамять."; }
-            else if (g.Vendor == Vendor.Amd) { renderer = "Vulkan"; rendReason = "AMD: Vulkan обычно даёт более ровное время кадра. Если будут вылеты — попробуйте DirectX12."; }
-            else { renderer = "DirectX12"; rendReason = "Современная видеокарта: DX12 лучше распределяет нагрузку на CPU в тяжёлых сценах."; }
+            if (oldGpu || (g.IsIntegrated && g.Vendor == Vendor.Intel)) { renderer = "DirectX11"; rendReason = Loc.T("go.rend.r_old"); }
+            else if (g.Vendor == Vendor.Amd) { renderer = "Vulkan"; rendReason = Loc.T("go.rend.r_amd"); }
+            else { renderer = "DirectX12"; rendReason = Loc.T("go.rend.r_mod"); }
             plan.Renderer = renderer;
 
-            // ---------- Текстуры по VRAM ----------
+            // Textures by VRAM
             long vram = g.VramMB;
             Lvl tex;
             if (weakPc || g.IsIntegrated || vram < 4000) tex = Lvl.Low;
@@ -120,7 +121,7 @@ namespace Poe2Optimizer
             else tex = endgame ? Lvl.Medium : Lvl.High;
             if (r.LastBottleneck == Bottleneck.Vram && tex > Lvl.Low) tex = tex - 1;
 
-            // ---------- Уровни графики (индекс 1..6) ----------
+            // Quality tiers (1..6)
             Lvl shadows = Pick(q, Lvl.Off, Lvl.Low, Lvl.Low, Lvl.Medium, Lvl.High, Lvl.High);
             if (cpuWeak && shadows > Lvl.Low) shadows = Lvl.Low;
             Lvl gi = Pick(q, Lvl.Off, Lvl.Off, Lvl.Off, Lvl.Low, Lvl.Medium, Lvl.High);
@@ -144,73 +145,71 @@ namespace Poe2Optimizer
             bool cutChannels = weakPc || endgame || !balanced || r.CpuTier <= 3 || r.LastBottleneck == Bottleneck.Cpu;
             bool muteSfx = o.MuteSfxCpu || weakPc;
 
-            // ---------- Формирование плана ----------
+            string impLat = Loc.T("imp.lat");
+            string impHeat = Loc.T("imp.heat");
+            string impClarity = Loc.T("imp.clarity");
+
+            // Build plan
             AddRenderer(plan, ini, renderer, rendReason);
-            AddBool(plan, ini, "Многопоточность движка", K_MT, true, "CPU ↓↓↓", "Обязательно: распределяет работу движка по всем ядрам CPU.", false, false, true);
-            AddBool(plan, ini, "Вертикальная синхронизация (VSync)", K_VSync, false, "Отклик ↓", "Вместо VSync — лимит FPS: меньше задержка ввода, нет падений до половины частоты.");
-            AddBool(plan, ini, "Тройная буферизация", K_TripleBuf, false, "Отклик ↓", "Без VSync лишний буфер только добавляет задержку и занимает видеопамять.", true);
+            AddBool(plan, ini, Loc.T("go.mt.t"), K_MT, true, "CPU ↓↓↓", Loc.T("go.mt.r"), false, false, true);
+            AddBool(plan, ini, Loc.T("go.vsync.t"), K_VSync, false, impLat, Loc.T("go.vsync.r"));
+            AddBool(plan, ini, Loc.T("go.tbuf.t"), K_TripleBuf, false, impLat, Loc.T("go.tbuf.r"), true);
             if (g.Vendor == Vendor.Nvidia && !g.IsIntegrated)
-                AddToken(plan, ini, "NVIDIA Reflex", K_Reflex, "LowLatency", "Отклик ↓", "Снижает задержку рендера, когда видеокарта загружена близко к 99%.");
+                AddToken(plan, ini, Loc.T("go.reflex.t"), K_Reflex, "LowLatency", impLat, Loc.T("go.reflex.r"));
 
-            AddBool(plan, ini, "Ограничение FPS", K_FpsLimitOn, true, "Нагрев ↓", "Включаем лимит, чтобы система не работала на 100% впустую и держала ровный кадр.", true);
-            AddNum(plan, ini, "Лимит FPS", K_FpsCap, cap, "Нагрев ↓", weakPc
-                ? "Профиль «Слабый ПК»: фиксируем 60 FPS для максимальной плавности времени кадра без скачков."
+            AddBool(plan, ini, Loc.T("go.fpson.t"), K_FpsLimitOn, true, impHeat, Loc.T("go.fpson.r"), true);
+            AddNum(plan, ini, Loc.T("go.fpscap.t"), K_FpsCap, cap, impHeat, weakPc
+                ? Loc.T("go.fpscap.r_weak")
                 : anti
-                    ? "Анти-троттлинг: лимит снижен, чтобы удерживать температуру и стабильные частоты."
-                    : (R >= 100 ? "На 3 кадра ниже частоты монитора: стабильный кадр, работает G-Sync/FreeSync, GPU не перегревается." : "Равен частоте монитора."), true, false);
-            AddBool(plan, ini, "Ограничение FPS в фоне", K_BgLimitOn, true, "Нагрев ↓", "Когда игра свернута — меньше нагрев и потребление.", true);
-            AddNum(plan, ini, "FPS в фоне", K_BgCap, bgCap, "Нагрев ↓", "Свернутая игра не мешает браузеру и не греет ПК.", true, false);
+                    ? Loc.T("go.fpscap.r_anti")
+                    : (R >= 100 ? Loc.T("go.fpscap.r_hr") : Loc.T("go.fpscap.r_eq")), true, false);
+            AddBool(plan, ini, Loc.T("go.bgon.t"), K_BgLimitOn, true, impHeat, Loc.T("go.bgon.r"), true);
+            AddNum(plan, ini, Loc.T("go.bgcap.t"), K_BgCap, bgCap, impHeat, Loc.T("go.bgcap.r"), true, false);
 
-            AddBool(plan, ini, "Динамическое разрешение", K_DynRes, dynRes, "GPU ↓↓↓", dynRes
-                ? "В тяжёлых замесах кратковременно снижает внутреннее разрешение вместо обвала FPS."
-                : "Мощности GPU хватает — держим чёткую картинку.", false, false, true);
+            AddBool(plan, ini, Loc.T("go.dyn.t"), K_DynRes, dynRes, "GPU ↓↓↓", dynRes
+                ? Loc.T("go.dyn.r_on")
+                : Loc.T("go.dyn.r_off"), false, false, true);
             if (dynRes)
-                AddNum(plan, ini, "Целевой FPS дин. разрешения", K_TargetFps, targetFps, "GPU ↓↓", "Ниже этого порога автоматически подключается снижение разрешения.", false, true);
+                AddNum(plan, ini, Loc.T("go.tfps.t"), K_TargetFps, targetFps, "GPU ↓↓", Loc.T("go.tfps.r"), false, true);
             else if (culling)
-            {
-                AddNum(plan, ini, "Порог FPS для Dynamic Culling", K_TargetFps, 120, "Читаемость", "При выключенном дин. разрешении картинка не мылится, но ниже 120 FPS движок агрессивнее срезает лишние частицы скилов.");
-            }
-            AddBool(plan, ini, "Dynamic Culling (отсечение частиц)", K_Culling, culling, "CPU ↓↓↓", culling
-                ? "Главная настройка для CPU в эндгейме: в толпе мобов отсекает лишние эффекты и частицы."
-                : "Мощный CPU — эффекты оставлены полностью.", false, false, true);
+                AddNum(plan, ini, Loc.T("go.cfps.t"), K_TargetFps, 120, impClarity, Loc.T("go.cfps.r"));
 
-            AddLevel(plan, ini, "Тени", K_Shadows, shadows, "GPU/CPU ↓↓", cpuWeak ? "Тени нагружают и GPU, и CPU (вызовы отрисовки); ставим минимум." : "Подобрано по классу видеокарты и разрешению.");
-            AddLevel(plan, ini, "Глобальное освещение (GI)", K_GI, gi, "GPU ↓↓↓", "Одна из самых тяжёлых настроек PoE 2; сильно снижает нагрузку на видеокарту.");
-            AddLevel(plan, ini, "Качество освещения", K_Lights, lights, "GPU ↓↓", "Количество динамических источников света в бою.");
-            AddLevel(plan, ini, "Эффекты экрана (Screen Space)", K_ScreenSpace, ssFx, "GPU ↓↓", "Отражения и постобработка в экранном пространстве: заметный прирост на картах с водой и лужами.", true, true);
-            AddLevel(plan, ini, "Разрешение эффектов экрана", K_ScreenSpaceRes, ssRes, "GPU ↓↓", "Снижает внутреннее разрешение экранных эффектов почти без потери читаемости.", true, true);
-            AddLevel(plan, ini, "Качество текстур", K_Textures, tex, "VRAM ↓↓↓", "Подобрано под видеопамять (" + (vram > 0 ? Util.Bytes(vram * 1024L * 1024) : "?") + "): переполнение VRAM даёт жёсткие фризы.", false);
-            AddLevel(plan, ini, "Сглаживание", K_AA, aa, "GPU ↓", "Сглаживание расходует GPU; при включённом DLSS/FSR/XeSS не требуется.", true, true);
-            AddLevel(plan, ini, "Детализация воды", K_Water, water, "GPU ↓", "Отражения и физика воды дают просадки на отдельных локациях.");
-            AddLevel(plan, ini, "Ambient Occlusion", K_AO, ao, "GPU ↓↓", "Затенение стыков: тяжело для слабых и средних GPU.", true, true);
-            AddBool(plan, ini, "Эффекты искажения времени", K_TimeFx, timeFx, "GPU ↓", "Убирает тяжёлые искажения экрана в Breach/Delirium и при способностях времени.", true, true);
-            AddBoolWhenTarget(plan, ini, "Экранный эффект Runic Ward", K_RunicWardFx, cleanScreen, false, "Читаемость", "Убирает экранный оверлей рунического щита в режиме «Чистый экран».");
-            AddBoolWhenTarget(plan, ini, "Упрощение анимаций интерфейса", K_UiAnim, cleanScreen, true, "Читаемость", "Снижает лишние анимации элементов UI для более чистого и отзывчивого интерфейса.");
-            AddBool(plan, ini, "Bloom (свечение)", K_Bloom, bloom, "GPU ↓", bloom ? "Дёшево для вашей видеокарты." : "Экономит GPU и делает бой заметно читаемее.", true, true);
+            AddBool(plan, ini, Loc.T("go.cull.t"), K_Culling, culling, "CPU ↓↓↓", culling
+                ? Loc.T("go.cull.r_on")
+                : Loc.T("go.cull.r_off"), false, false, true);
+
+            AddLevel(plan, ini, Loc.T("go.shd.t"), K_Shadows, shadows, "GPU/CPU ↓↓", cpuWeak ? Loc.T("go.shd.r_cpu") : Loc.T("go.shd.r_gpu"));
+            AddLevel(plan, ini, Loc.T("go.gi.t"), K_GI, gi, "GPU ↓↓↓", Loc.T("go.gi.r"));
+            AddLevel(plan, ini, Loc.T("go.lights.t"), K_Lights, lights, "GPU ↓↓", Loc.T("go.lights.r"));
+            AddLevel(plan, ini, Loc.T("go.ssfx.t"), K_ScreenSpace, ssFx, "GPU ↓↓", Loc.T("go.ssfx.r"), true, true);
+            AddLevel(plan, ini, Loc.T("go.ssres.t"), K_ScreenSpaceRes, ssRes, "GPU ↓↓", Loc.T("go.ssres.r"), true, true);
+            AddLevel(plan, ini, Loc.T("go.tex.t"), K_Textures, tex, "VRAM ↓↓↓", Loc.F("go.tex.r", vram > 0 ? Util.Bytes(vram * 1024L * 1024) : "?"), false);
+            AddLevel(plan, ini, Loc.T("go.aa.t"), K_AA, aa, "GPU ↓", Loc.T("go.aa.r"), true, true);
+            AddLevel(plan, ini, Loc.T("go.water.t"), K_Water, water, "GPU ↓", Loc.T("go.water.r"));
+            AddLevel(plan, ini, Loc.T("go.ao.t"), K_AO, ao, "GPU ↓↓", Loc.T("go.ao.r"), true, true);
+            AddBool(plan, ini, Loc.T("go.tfx.t"), K_TimeFx, timeFx, "GPU ↓", Loc.T("go.tfx.r"), true, true);
+            AddBoolWhenTarget(plan, ini, Loc.T("go.rward.t"), K_RunicWardFx, cleanScreen, false, impClarity, Loc.T("go.rward.r"));
+            AddBoolWhenTarget(plan, ini, Loc.T("go.uianim.t"), K_UiAnim, cleanScreen, true, impClarity, Loc.T("go.uianim.r"));
+            AddBool(plan, ini, Loc.T("go.bloom.t"), K_Bloom, bloom, "GPU ↓", bloom ? Loc.T("go.bloom.r_on") : Loc.T("go.bloom.r_off"), true, true);
             if (cleanScreen)
-                AddFloatMin(plan, ini, "Сила Bloom (минимум)", K_BloomStr, 0.00, "Читаемость", "Убирает свечение и засвет от вспышек скилов. При последующей смене графики в меню игры PoE 2 вернёт порог свечения обратно.");
+                AddFloatMin(plan, ini, Loc.T("go.blooms.t"), K_BloomStr, 0.00, impClarity, Loc.T("go.blooms.r_clean"));
             else if (!bloom)
-                AddFloatMin(plan, ini, "Сила Bloom (минимум)", K_BloomStr, 0.25, "Читаемость", "Минимальный порог свечения: меньше засветки от взрывов и эффектов.");
-            AddBool(plan, ini, "Глубина резкости (DoF)", K_Dof, dof, "GPU ↓", "Размытие фона почти не заметно в изометрии, но расходует GPU.", true, true);
+                AddFloatMin(plan, ini, Loc.T("go.blooms.t"), K_BloomStr, 0.25, impClarity, Loc.T("go.blooms.r_off"));
+            AddBool(plan, ini, Loc.T("go.dof.t"), K_Dof, dof, "GPU ↓", Loc.T("go.dof.r"), true, true);
 
-            // ---------- ЗВУК: главная CPU-оптимизация PoE 2 ----------
-            AddToken(plan, ini, "Число звуковых каналов", K_SndChannels, cutChannels ? "low" : "medium", "CPU ↓↓",
-                "В толпе мобов сотни одновременных звуков бьют по одному потоку CPU. «low» заметно снижает фризы.");
-            AddBool(plan, ini, "Реверберация звука (Reverb)", K_SndReverb, false, "CPU ↓",
-                "Убирает программное эхо в помещениях — экономит CPU без потери пользы в бою.", true);
-            AddSoundEngineDisable(plan, ini, "Откл. декодирование SFX (=false)", K_SndEffects, muteSfx, "CPU ↓↓↓",
-                "Неофициальный твик конфига (на свой страх и риск; не поддерживается GGG официально): значение «false» полностью отключает обсчёт звуков ударов на CPU. Лутфильтр, боссы и чат остаются.");
-            AddSoundEngineDisable(plan, ini, "Откл. декодирование окружения (=false)", K_SndAmbient, muteSfx || endgame, "CPU ↓",
-                "Отключает CPU-декодирование фонового шума локаций (ветер, дождь). Звук лутфильтра не затрагивается.");
-            AddSoundEngineDisable(plan, ini, "Откл. декодирование музыки (=false)", K_SndMusic, muteSfx, "CPU ↓",
-                "Отключает CPU-декодирование внутриигровой музыки. Звук лутфильтра, боссов и чата не затрагивается.");
+            // Audio
+            AddToken(plan, ini, Loc.T("go.sndch.t"), K_SndChannels, cutChannels ? "low" : "medium", "CPU ↓↓", Loc.T("go.sndch.r"));
+            AddBool(plan, ini, Loc.T("go.sndrev.t"), K_SndReverb, false, "CPU ↓", Loc.T("go.sndrev.r"), true);
+            AddSoundEngineDisable(plan, ini, Loc.T("go.sndfx.t"), K_SndEffects, muteSfx, "CPU ↓↓↓", Loc.T("go.sndfx.r"));
+            AddSoundEngineDisable(plan, ini, Loc.T("go.sndamb.t"), K_SndAmbient, muteSfx || endgame, "CPU ↓", Loc.T("go.sndamb.r"));
+            AddSoundEngineDisable(plan, ini, Loc.T("go.sndmus.t"), K_SndMusic, muteSfx, "CPU ↓", Loc.T("go.sndmus.r"));
 
-            // ---------- Ручные рекомендации ----------
+            // Manual recommendations
             string upscale;
             string upMode;
-            if (weakPc) upMode = "Производительность (Performance)";
-            else if (endgame || r.Display.Width >= 3800) upMode = "Баланс (Balanced)";
-            else upMode = "Качество (Quality)";
+            if (weakPc) upMode = Loc.T("go.up_perf");
+            else if (endgame || r.Display.Width >= 3800) upMode = Loc.T("go.up_bal");
+            else upMode = Loc.T("go.up_qual");
 
             bool wantUpscale = weakPc || endgame || r.LastBottleneck == Bottleneck.Gpu || (r.Display.Width >= 2560 && g.Tier <= 4) || r.Display.Width >= 3800 || g.Tier <= 2;
             if (wantUpscale)
@@ -219,27 +218,26 @@ namespace Poe2Optimizer
                 else if (g.Vendor == Vendor.Intel && !g.IsIntegrated) upscale = "XeSS — " + upMode;
                 else upscale = "FSR — " + upMode;
             }
-            else upscale = "Выкл (или DLSS Качество для запаса)";
-            AddManual(plan, ini, "Апскейлинг", K_Upscale, upscale, "GPU ↓↓↓", "Рендер в меньшем разрешении с умным восстановлением — самый сильный рычаг при упоре в видеокарту.");
-            AddManual(plan, ini, "Анизотропная фильтрация", K_Filter, weakPc ? "4x" : (g.Tier >= 2 ? "8x–16x" : "4x"), "Чёткость", "Почти не влияет на FPS, но убирает мыло на земле под углом.");
-            plan.Sheet.Add(new Recommendation { Title = "Режим экрана", Value = "Оконный без рамки (borderless)", Impact = "Удобство", Reason = "В Windows 10/11 работает так же быстро, как полноэкранный, а Alt+Tab мгновенный." });
-            AddManual(plan, ini, "Сетевой режим", K_Networking, "networking_type=predictive", "Плавность", "По умолчанию часто стоит lockstep/auto. Если при стабильном FPS персонаж «замирает» и ускоряется — переключите в меню игры или INI на networking_type=predictive (плавнее ценой редких рассинхронов).");
-            plan.Sheet.Add(new Recommendation { Title = "Скрытие отфильтрованного лута", Value = "Вкл + строгий лутфильтр", Impact = "Читаемость", Reason = "В настройках игры включите скрытие отфильтрованных предметов на земле — убирает визуальный шум в плотных пачках и снижает нагрузку на рендер." });
+            else upscale = Loc.T("go.up_off");
+            AddManual(plan, ini, Loc.T("go.up.t"), K_Upscale, upscale, "GPU ↓↓↓", Loc.T("go.up.r"));
+            AddManual(plan, ini, Loc.T("go.af.t"), K_Filter, weakPc ? "4x" : (g.Tier >= 2 ? "8x–16x" : "4x"), Loc.T("imp.sharp"), Loc.T("go.af.r"));
+            plan.Sheet.Add(new Recommendation { Title = Loc.T("go.win.t"), Value = Loc.T("go.win.v"), Impact = Loc.T("imp.comfort"), Reason = Loc.T("go.win.r") });
+            AddManual(plan, ini, Loc.T("go.net.t"), K_Networking, "networking_type=predictive", Loc.T("imp.smooth"), Loc.T("go.net.r"));
+            plan.Sheet.Add(new Recommendation { Title = Loc.T("go.loot.t"), Value = Loc.T("go.loot.v"), Impact = impClarity, Reason = Loc.T("go.loot.r") });
             if (g.Vendor == Vendor.Nvidia || g.Vendor == Vendor.Unknown)
-                plan.Sheet.Add(new Recommendation { Title = "Кэш шейдеров NVIDIA", Value = "100 ГБ / Без ограничений", Impact = "Стабильность", Reason = "В Панели управления NVIDIA → Управление параметрами 3D → Размер кэша шейдеров. Убирает повторную компиляцию и микрофризы на картах." });
-            plan.Sheet.Add(new Recommendation { Title = "Lossless Scaling (Steam)", Value = (weakPc || g.Tier <= 2) ? "Рекомендуется (от 30–40 FPS)" : "Опционально (для 30–60 FPS)", Impact = "Плавность", Reason = "Внешнее масштабирование и генерация кадров поверх окна без рамки — не трогает файлы и память PoE 2 (добавляет небольшой инпут-лаг)." });
+                plan.Sheet.Add(new Recommendation { Title = Loc.T("go.nvc.t"), Value = Loc.T("go.nvc.v"), Impact = Loc.T("imp.stab"), Reason = Loc.T("go.nvc.r") });
+            plan.Sheet.Add(new Recommendation { Title = Loc.T("go.ls.t"), Value = (weakPc || g.Tier <= 2) ? Loc.T("go.ls.v_rec") : Loc.T("go.ls.v_opt"), Impact = Loc.T("imp.smooth"), Reason = Loc.T("go.ls.r") });
 
             if (ini != null)
             {
                 int found = 0; foreach (var s in plan.Sheet) if (s.Key != null) found++;
-                plan.Notes.Add(string.Format("Профиль «{0}»: в конфиге найдено {1}, распознано настроек: {2}, к изменению: {3}. Новые ключи не дописываются.",
-                    ProfileRu(o.Profile), Util.Plural(ini.KeyCount, "ключ", "ключа", "ключей"), found, plan.Changes.Count));
+                plan.Notes.Add(Loc.F("go.note_plan", ProfileRu(o.Profile), Loc.Plural(ini.KeyCount, "pl.key"), found, plan.Changes.Count));
             }
-            if (cleanScreen) plan.Notes.Add("Активен режим «Чистый экран»: Bloom снижен до 0.00, отключены лишние экранные эффекты и анимации UI (архивы и память игры не затрагиваются).");
-            if (muteSfx) plan.Notes.Add("Включено полное отключение SFX и музыки на CPU (=false). Громкость лутфильтра, диалогов боссов и шёпота торговли НЕ меняется.");
-            if (anti) plan.Notes.Add("Активен анти-троттлинг: лимит FPS = " + cap + ", графика снижена на ступень.");
+            if (cleanScreen) plan.Notes.Add(Loc.T("go.note_clean"));
+            if (muteSfx) plan.Notes.Add(Loc.T("go.note_sfx"));
+            if (anti) plan.Notes.Add(Loc.F("go.note_anti", cap));
             if (r.LastBottleneck != Bottleneck.Unknown && r.LastBottleneck != Bottleneck.Balanced)
-                plan.Notes.Add("Учтён мониторинг игры: узкое место — " + BottleneckRu(r.LastBottleneck) + ".");
+                plan.Notes.Add(Loc.F("go.note_bn", BottleneckRu(r.LastBottleneck)));
             return plan;
         }
 
@@ -247,13 +245,13 @@ namespace Poe2Optimizer
         {
             switch (b)
             {
-                case Bottleneck.Cpu: return "процессор";
-                case Bottleneck.Gpu: return "видеокарта";
-                case Bottleneck.Vram: return "видеопамять";
-                case Bottleneck.Ram: return "оперативная память";
-                case Bottleneck.Thermal: return "перегрев/троттлинг";
-                case Bottleneck.Balanced: return "нет явного (система сбалансирована)";
-                default: return "не определено";
+                case Bottleneck.Cpu: return Loc.T("bn.cpu");
+                case Bottleneck.Gpu: return Loc.T("bn.gpu");
+                case Bottleneck.Vram: return Loc.T("bn.vram");
+                case Bottleneck.Ram: return Loc.T("bn.ram");
+                case Bottleneck.Thermal: return Loc.T("bn.thermal");
+                case Bottleneck.Balanced: return Loc.T("bn.balanced");
+                default: return Loc.T("bn.unknown");
             }
         }
 
@@ -301,17 +299,17 @@ namespace Poe2Optimizer
 
         static void AddRenderer(Plan plan, IniFile ini, string renderer, string reason)
         {
-            var rec = Rec(plan, "Рендерер (API)", renderer, "CPU/GPU", reason);
+            var rec = Rec(plan, Loc.T("go.rend.t"), renderer, "CPU/GPU", reason);
             string sec, key, val;
-            if (ini == null || !ini.Find(K_Renderer, out sec, out key, out val)) { rec.Note = "в меню игры"; return; }
+            if (ini == null || !ini.Find(K_Renderer, out sec, out key, out val)) { rec.Note = Loc.T("go.in_menu"); return; }
             string cur = val.Trim();
             string cl = cur.ToLowerInvariant();
-            if (cl != "directx11" && cl != "directx12" && cl != "vulkan") { rec.Key = key; rec.Note = "неизвестное значение «" + cur + "»"; return; }
+            if (cl != "directx11" && cl != "directx12" && cl != "vulkan") { rec.Key = key; rec.Note = Loc.F("go.unk_val", cur); return; }
             if ((cl == "directx12" || cl == "vulkan") && renderer != "DirectX11" && cl != renderer.ToLowerInvariant())
             {
                 rec.Key = key; rec.AlreadyOk = true;
                 rec.Value = cur;
-                rec.Note = "оставлен " + cur + " (рекоменд. " + renderer + ")";
+                rec.Note = Loc.F("go.kept", cur, renderer);
                 return;
             }
             Change(plan, rec, sec, key, cur, renderer, "CPU/GPU", reason);
@@ -334,14 +332,15 @@ namespace Poe2Optimizer
         {
             string sec = null, key = null, val = null;
             bool found = ini != null && ini.Find(keys, out sec, out key, out val);
+            string disp = v ? Loc.T("lvl.on") : Loc.T("lvl.off");
             if (!found)
             {
-                if (!silentIfMissing) { var r0 = Rec(plan, title, v ? "Вкл" : "Выкл", impact, reason); r0.Note = "в меню игры"; }
+                if (!silentIfMissing) { var r0 = Rec(plan, title, disp, impact, reason); r0.Note = Loc.T("go.in_menu"); }
                 return;
             }
-            var rec = Rec(plan, title, v ? "Вкл" : "Выкл", impact, reason);
+            var rec = Rec(plan, title, disp, impact, reason);
             string nv = FormatBoolAny(val, v);
-            if (nv == null) { rec.Key = key; rec.Note = "формат «" + val + "» — в меню игры"; return; }
+            if (nv == null) { rec.Key = key; rec.Note = Loc.F("go.fmt_menu", val); return; }
             bool isUpgrade = ((costWhenTrue && v) || (costWhenFalse && !v)) && !string.Equals(val.Trim(), nv, StringComparison.OrdinalIgnoreCase);
             Change(plan, rec, sec, key, val.Trim(), nv, impact, reason, isUpgrade);
         }
@@ -353,17 +352,18 @@ namespace Poe2Optimizer
             string cur = val.Trim();
             string nv = FormatBoolAny(cur, target);
             if (nv == null) return;
+            string disp = target ? Loc.T("lvl.on") : Loc.T("lvl.off");
             if (!active)
             {
                 if (string.Equals(cur, nv, StringComparison.OrdinalIgnoreCase))
                 {
-                    var rKeep = Rec(plan, title, target ? "Вкл" : "Выкл", impact, reason);
+                    var rKeep = Rec(plan, title, disp, impact, reason);
                     rKeep.Key = key;
                     rKeep.AlreadyOk = true;
                 }
                 return;
             }
-            var rec = Rec(plan, title, target ? "Вкл" : "Выкл", impact, reason);
+            var rec = Rec(plan, title, disp, impact, reason);
             Change(plan, rec, sec, key, cur, nv, impact, reason);
         }
 
@@ -400,16 +400,15 @@ namespace Poe2Optimizer
             bool isDisabled = cur.Equals("false", StringComparison.OrdinalIgnoreCase);
             if (!disable)
             {
-                // Не включаем обратно принудительно, если пользователь сам держит false — только показываем в листе
                 if (isDisabled)
                 {
-                    var rKeep = Rec(plan, title, "Уже отключено (false)", impact, reason);
+                    var rKeep = Rec(plan, title, Loc.T("go.already_off"), impact, reason);
                     rKeep.Key = key;
                     rKeep.AlreadyOk = true;
                 }
                 return;
             }
-            var rec = Rec(plan, title, "false (выкл. на CPU)", impact, reason);
+            var rec = Rec(plan, title, Loc.T("go.off_cpu"), impact, reason);
             if (isDisabled) { rec.Key = key; rec.AlreadyOk = true; return; }
             Change(plan, rec, sec, key, cur, "false", impact, reason);
         }
@@ -418,9 +417,9 @@ namespace Poe2Optimizer
         {
             var rec = Rec(plan, title, v.ToString(CultureInfo.InvariantCulture), impact, reason);
             string sec, key, val;
-            if (ini == null || !ini.Find(keys, out sec, out key, out val)) { rec.Note = "в меню игры"; return; }
+            if (ini == null || !ini.Find(keys, out sec, out key, out val)) { rec.Note = Loc.T("go.in_menu"); return; }
             double d;
-            if (!double.TryParse(val, NumberStyles.Float, CultureInfo.InvariantCulture, out d)) { rec.Key = key; rec.Note = "формат «" + val + "» — в меню игры"; return; }
+            if (!double.TryParse(val, NumberStyles.Float, CultureInfo.InvariantCulture, out d)) { rec.Key = key; rec.Note = Loc.F("go.fmt_menu", val); return; }
             string nv = val.Contains(".") ? v.ToString("0.0", CultureInfo.InvariantCulture) : v.ToString(CultureInfo.InvariantCulture);
             bool isUpgrade = (costWhenHigher && d > 0 && v > d) || (costWhenLower && v < d);
             Change(plan, rec, sec, key, val.Trim(), nv, impact, reason, isUpgrade);
@@ -433,10 +432,10 @@ namespace Poe2Optimizer
             bool found = ini != null && ini.Find(keys, out sec, out key, out val);
             if (!found)
             {
-                if (!silentIfMissing) { var r0 = Rec(plan, title, LvlRu[(int)lvl], impact, reason); r0.Note = "в меню игры"; }
+                if (!silentIfMissing) { var r0 = Rec(plan, title, LvlName(lvl), impact, reason); r0.Note = Loc.T("go.in_menu"); }
                 return;
             }
-            var rec = Rec(plan, title, LvlRu[(int)lvl], impact, reason);
+            var rec = Rec(plan, title, LvlName(lvl), impact, reason);
             rec.Key = key;
             string cur = val.Trim();
             string nv = FormatBool(cur, lvl != Lvl.Off);
@@ -447,7 +446,7 @@ namespace Poe2Optimizer
                 {
                     string w = lvl == Lvl.Off ? (Regex.IsMatch(m.Groups["w"].Value, "^(Off|None|Disabled)$", RegexOptions.IgnoreCase) ? m.Groups["w"].Value : "Low")
                              : lvl == Lvl.Low ? "Low" : lvl == Lvl.Medium ? "Medium" : "High";
-                    if (lvl == Lvl.Off && w == "Low") rec.Value = "Низко";
+                    if (lvl == Lvl.Off && w == "Low") rec.Value = LvlName(Lvl.Low);
                     nv = m.Groups["pre"].Value + MatchCase(m.Groups["w"].Value, w);
                 }
             }
@@ -467,7 +466,7 @@ namespace Poe2Optimizer
                     else { rec.AlreadyOk = true; return; }
                 }
             }
-            if (nv == null) { rec.Note = "числовой формат (" + key + "=" + cur + ") — в меню игры"; return; }
+            if (nv == null) { rec.Note = Loc.F("go.num_fmt", key, cur); return; }
             int curRank = ParseLevelRank(cur);
             int newRank = ParseLevelRank(nv);
             bool isUpgrade = curRank >= 0 && newRank > curRank;
@@ -497,8 +496,8 @@ namespace Poe2Optimizer
         {
             var rec = Rec(plan, title, value, impact, reason);
             string sec, key, val;
-            if (ini != null && ini.Find(keys, out sec, out key, out val)) { rec.Key = key; rec.Note = "сейчас " + val.Trim(); }
-            else rec.Note = "в меню игры";
+            if (ini != null && ini.Find(keys, out sec, out key, out val)) { rec.Key = key; rec.Note = Loc.F("go.now", val.Trim()); }
+            else rec.Note = Loc.T("go.in_menu");
         }
 
         static string MatchCase(string template, string value)

@@ -14,6 +14,11 @@ namespace Poe2Optimizer
             // CLI:  --report <файл>       сканирование + план в текстовый файл (без изменений системы)
             //       --restore <папка>     запустить откат из папки бэкапа
             //       --screenshots <папка> снять скриншоты всех вкладок для проверки вёрстки
+            //       --lang <код>          язык интерфейса (ru, en, zh, ko, ja, de, pt-BR, es, fr, pl)
+            string langOverride = null;
+            int li = Array.IndexOf(args, "--lang");
+            if (li >= 0 && li + 1 < args.Length) langOverride = args[li + 1];
+            Loc.Init(langOverride);
             if (args.Length >= 2 && args[0] == "--report")
             {
                 try
@@ -61,10 +66,10 @@ namespace Poe2Optimizer
             bool created;
             using (var mutex = new Mutex(true, "POE2Optimizer_SingleInstance", out created))
             {
-                if (!created) { MessageBox.Show("POE2 Optimizer уже запущен.", "POE2 Optimizer"); return 0; }
+                if (!created) { MessageBox.Show(Loc.T("prog.already"), "POE2 Optimizer"); return 0; }
                 Application.EnableVisualStyles();
                 Application.SetCompatibleTextRenderingDefault(false);
-                Application.ThreadException += (s, e) => MessageBox.Show("Ошибка: " + e.Exception.Message, "POE2 Optimizer", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                Application.ThreadException += (s, e) => MessageBox.Show(Loc.F("prog.err", e.Exception.Message), "POE2 Optimizer", MessageBoxButtons.OK, MessageBoxIcon.Error);
                 Application.Run(new MainForm());
             }
             return 0;

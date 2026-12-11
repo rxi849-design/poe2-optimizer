@@ -1008,16 +1008,192 @@ namespace Poe2Optimizer
         }
     }
 
+    sealed class PoeMenuColorTable : ProfessionalColorTable
+    {
+        public override Color ToolStripDropDownBackground { get { return PoeTheme.BgSurface; } }
+        public override Color MenuBorder { get { return PoeTheme.BorderGold; } }
+        public override Color MenuItemBorder { get { return PoeTheme.BorderBronzeHi; } }
+        public override Color MenuItemSelected { get { return PoeTheme.BgRowSelect; } }
+        public override Color ImageMarginGradientBegin { get { return PoeTheme.BgHeader; } }
+        public override Color ImageMarginGradientMiddle { get { return PoeTheme.BgHeader; } }
+        public override Color ImageMarginGradientEnd { get { return PoeTheme.BgHeader; } }
+        public override Color SeparatorDark { get { return PoeTheme.BorderSubtle; } }
+    }
+
+    sealed class PoeMenuRenderer : ToolStripProfessionalRenderer
+    {
+        public PoeMenuRenderer() : base(new PoeMenuColorTable()) { RoundedEdges = false; }
+
+        protected override void OnRenderMenuItemBackground(ToolStripItemRenderEventArgs e)
+        {
+            var r = new Rectangle(2, 1, e.Item.Width - 4, e.Item.Height - 2);
+            if (e.Item.Selected)
+            {
+                using (var br = new SolidBrush(PoeTheme.BgRowSelect)) e.Graphics.FillRectangle(br, r);
+                using (var p = new Pen(PoeTheme.BorderGold, 1f)) e.Graphics.DrawRectangle(p, r.X, r.Y, r.Width - 1, r.Height - 1);
+            }
+            else
+            {
+                using (var br = new SolidBrush(PoeTheme.BgSurface)) e.Graphics.FillRectangle(br, e.Item.ContentRectangle);
+            }
+        }
+
+        protected override void OnRenderItemText(ToolStripItemTextRenderEventArgs e)
+        {
+            var mi = e.Item as ToolStripMenuItem;
+            e.TextColor = (mi != null && mi.Checked) || e.Item.Selected ? PoeTheme.Gold : PoeTheme.TextPrimary;
+            base.OnRenderItemText(e);
+        }
+
+        protected override void OnRenderItemCheck(ToolStripItemImageRenderEventArgs e)
+        {
+            var r = e.ImageRectangle;
+            TextRenderer.DrawText(e.Graphics, "✓", PoeTheme.FontSmallBold, r, PoeTheme.Gold,
+                TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
+        }
+    }
+
+    public class PoeLangButton : Control
+    {
+        readonly ContextMenuStrip menu;
+        bool hover;
+        bool pressed;
+        string shortText = "RU";
+
+        public PoeLangButton()
+        {
+            SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint |
+                     ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw |
+                     ControlStyles.Selectable, true);
+            Font = PoeTheme.FontSmallBold;
+            ForeColor = PoeTheme.Gold;
+            Cursor = Cursors.Hand;
+            TabStop = true;
+
+            menu = new ContextMenuStrip
+            {
+                Renderer = new PoeMenuRenderer(),
+                BackColor = PoeTheme.BgSurface,
+                ForeColor = PoeTheme.TextPrimary,
+                Font = PoeTheme.FontBody,
+                ShowImageMargin = true,
+                ShowCheckMargin = true
+            };
+            foreach (var li in Loc.Languages)
+            {
+                var info = li;
+                var item = new ToolStripMenuItem(info.NativeName + "  (" + info.Code + ")")
+                {
+                    Tag = info.Code,
+                    Padding = new Padding(2, 3, 10, 3)
+                };
+                item.Click += (s, e) => Loc.Set(info.Code, true);
+                menu.Items.Add(item);
+            }
+            RefreshLabel();
+        }
+
+        public void RefreshLabel()
+        {
+            var cur = Loc.CurrentInfo;
+            shortText = cur.ShortLabel;
+            base.Text = shortText;
+            foreach (ToolStripItem it in menu.Items)
+            {
+                var mi = it as ToolStripMenuItem;
+                if (mi != null)
+                    mi.Checked = string.Equals(mi.Tag as string, cur.Code, StringComparison.OrdinalIgnoreCase);
+            }
+            AutoMeasure();
+            Invalidate();
+        }
+
+        public void AutoMeasure()
+        {
+            var sz = TextRenderer.MeasureText(shortText ?? "EN", Font, new Size(int.MaxValue, int.MaxValue),
+                TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix);
+            int w = Math.Max(66, 24 + sz.Width + 20);
+            int h = Math.Max(32, PoeTheme.FontButton.Height + 16);
+            if (Width != w || Height != h) Size = new Size(w, h);
+        }
+
+        public override Size GetPreferredSize(Size proposedSize) { AutoMeasure(); return Size; }
+        protected override void OnMouseEnter(EventArgs e) { base.OnMouseEnter(e); hover = true; Invalidate(); }
+        protected override void OnMouseLeave(EventArgs e) { base.OnMouseLeave(e); hover = false; pressed = false; Invalidate(); }
+        protected override void OnGotFocus(EventArgs e) { base.OnGotFocus(e); Invalidate(); }
+        protected override void OnLostFocus(EventArgs e) { base.OnLostFocus(e); pressed = false; Invalidate(); }
+        protected override void OnMouseDown(MouseEventArgs e) { base.OnMouseDown(e); if (e.Button == MouseButtons.Left) { Focus(); pressed = true; Invalidate(); } }
+        protected override void OnMouseUp(MouseEventArgs e) { base.OnMouseUp(e); if (pressed) { pressed = false; Invalidate(); } }
+        protected override void OnClick(EventArgs e)
+        {
+            base.OnClick(e);
+            RefreshLabel();
+            menu.Show(this, new Point(Width - menu.PreferredSize.Width, Height + 2));
+        }
+        protected override void OnKeyDown(KeyEventArgs e)
+        {
+            base.OnKeyDown(e);
+            if (e.KeyCode == Keys.Enter || e.KeyCode == Keys.Space || e.KeyCode == Keys.Down) OnClick(EventArgs.Empty);
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            var g = e.Graphics;
+            var r = new Rectangle(0, 0, Width - 1, Height - 1);
+            if (r.Width <= 1 || r.Height <= 1) return;
+
+            Color top = pressed ? Color.FromArgb(24, 21, 29) : hover ? Color.FromArgb(44, 38, 50) : Color.FromArgb(30, 26, 36);
+            Color bot = pressed ? Color.FromArgb(17, 15, 21) : hover ? Color.FromArgb(29, 25, 34) : Color.FromArgb(20, 17, 25);
+            Color border = (hover || Focused) ? PoeTheme.BorderGold : PoeTheme.BorderBronze;
+            Color ink = (hover || Focused) ? PoeTheme.Gold : PoeTheme.TextPrimary;
+
+            using (var br = new LinearGradientBrush(r, top, bot, LinearGradientMode.Vertical))
+                g.FillRectangle(br, r);
+            using (var p = new Pen(border, 1f))
+                g.DrawRectangle(p, r);
+            if (hover || Focused)
+                PoeTheme.DrawCornerAccents(g, new Rectangle(0, 0, Width, Height), PoeTheme.Gold, 4);
+
+            // Crisp vector globe icon
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            int dy = pressed ? 1 : 0;
+            float gx = 13.5f, gy = Height / 2f + dy, gr = 5.5f;
+            using (var gp = new Pen(PoeTheme.GoldSoft, 1.15f))
+            {
+                g.DrawEllipse(gp, gx - gr, gy - gr, gr * 2, gr * 2);
+                g.DrawEllipse(gp, gx - gr * 0.48f, gy - gr, gr * 0.96f, gr * 2);
+                g.DrawLine(gp, gx - gr, gy, gx + gr, gy);
+            }
+            // Down chevron
+            float ax = Width - 11.5f, ay = Height / 2f + dy - 1f;
+            using (var ap = new Pen(PoeTheme.GoldSoft, 1.3f))
+                g.DrawLines(ap, new[] { new PointF(ax - 3.2f, ay), new PointF(ax, ay + 3.2f), new PointF(ax + 3.2f, ay) });
+            g.SmoothingMode = SmoothingMode.Default;
+
+            var tr = new Rectangle(22, dy, Math.Max(1, Width - 38), Math.Max(1, Height - 1));
+            TextRenderer.DrawText(g, shortText ?? "", Font, tr, ink,
+                TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter |
+                TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix);
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing) menu.Dispose();
+            base.Dispose(disposing);
+        }
+    }
+
     public class PoeHeaderPanel : Panel
     {
         const string TitleText = "POE II  ·  UNOFFICIAL OPTIMIZER";
-        const string SubtitleText = "Неофициальная утилита  ·  Не аффилирована с GGG  ·  Откат в один клик";
 
         readonly PoePillBadge badgeAdmin;
         readonly PoeButton btnElevate;
+        readonly PoeLangButton btnLang;
+        bool lastAdmin;
         int cachedTextRight = 400;
 
-        public PoeHeaderPanel(PoeButton elevateButton)
+        public PoeHeaderPanel(PoeButton elevateButton, ToolTip sharedTip = null)
         {
             SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint |
                      ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
@@ -1028,25 +1204,40 @@ namespace Poe2Optimizer
             btnElevate.Anchor = AnchorStyles.None;
             btnElevate.Margin = new Padding(0);
 
+            btnLang = new PoeLangButton { Anchor = AnchorStyles.None, Margin = new Padding(0) };
+            if (sharedTip != null) sharedTip.SetToolTip(btnLang, Loc.T("hdr.lang_tip"));
+
             badgeAdmin = new PoePillBadge { Anchor = AnchorStyles.None };
 
             Controls.Add(badgeAdmin);
             Controls.Add(btnElevate);
+            Controls.Add(btnLang);
             badgeAdmin.BringToFront();
             btnElevate.BringToFront();
+            btnLang.BringToFront();
 
             Height = Math.Max(66, PoeTheme.FontDisplay.Height + PoeTheme.FontSmall.Height + 28);
         }
 
+        public PoeLangButton LangButton { get { return btnLang; } }
+
         public void SetAdminState(bool isAdmin)
         {
+            lastAdmin = isAdmin;
             if (isAdmin)
-                badgeAdmin.Set("✓  АДМИНИСТРАТОР", PoeTheme.Ok);
+                badgeAdmin.Set(Loc.T("hdr.admin"), PoeTheme.Ok);
             else
-                badgeAdmin.Set("▲  БЕЗ ПРАВ АДМИНА", PoeTheme.Warn);
+                badgeAdmin.Set(Loc.T("hdr.noadmin"), PoeTheme.Warn);
             btnElevate.Visible = !isAdmin;
             LayoutChildren();
             Invalidate();
+        }
+
+        public void RefreshLocale(ToolTip sharedTip = null)
+        {
+            btnLang.RefreshLabel();
+            if (sharedTip != null) sharedTip.SetToolTip(btnLang, Loc.T("hdr.lang_tip"));
+            SetAdminState(lastAdmin);
         }
 
         protected override void OnHandleCreated(EventArgs e)
@@ -1078,6 +1269,12 @@ namespace Poe2Optimizer
             const int textLeft = padX + 38;
             int rightX = w - padX;
             int midY = (h - 1) / 2;
+
+            btnLang.AutoMeasure();
+            int lx = Math.Max(textLeft + 80, rightX - btnLang.Width);
+            int ly = Math.Max(4, midY - btnLang.Height / 2);
+            btnLang.Location = new Point(lx, ly);
+            rightX = lx - 10;
 
             if (btnElevate.Visible)
             {
@@ -1154,7 +1351,7 @@ namespace Poe2Optimizer
             TextRenderer.DrawText(g, TitleText, PoeTheme.FontDisplay, titleRect, PoeTheme.Gold,
                 TextFormatFlags.Left | TextFormatFlags.VerticalCenter |
                 TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
-            TextRenderer.DrawText(g, SubtitleText, PoeTheme.FontSmall, subRect, PoeTheme.TextMuted,
+            TextRenderer.DrawText(g, Loc.T("hdr.subtitle"), PoeTheme.FontSmall, subRect, PoeTheme.TextMuted,
                 TextFormatFlags.Left | TextFormatFlags.VerticalCenter |
                 TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
 
@@ -1547,6 +1744,14 @@ namespace Poe2Optimizer
             Invalidate();
         }
 
+        public void UpdateTabTitles(params string[] items)
+        {
+            if (items.Length != titles.Count) { SetTabs(items); return; }
+            for (int i = 0; i < items.Length; i++) titles[i] = items[i];
+            RecomputeRects();
+            Invalidate();
+        }
+
         public void SetBadge(int index, string text)
         {
             if (index < 0 || index >= badges.Count) return;
@@ -1803,12 +2008,18 @@ namespace Poe2Optimizer
 
     public class PoeStatTile : Panel
     {
-        readonly string headerText;
+        string headerText;
         readonly PoePillBadge badge;
         readonly ToolTip tip;
-        string valueText = "Сканирование…";
+        string valueText = Loc.T("tile.scanning");
         string subText = "";
         Color accentColor = PoeTheme.BorderGold;
+
+        public string HeaderText
+        {
+            get { return headerText; }
+            set { headerText = value ?? ""; Invalidate(); }
+        }
 
         public static int RecommendedHeight()
         {

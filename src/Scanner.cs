@@ -18,17 +18,17 @@ namespace Poe2Optimizer
         {
             var r = new SystemReport();
             r.IsAdmin = Util.IsAdmin();
-            Step(progress, "ОС..."); ScanOs(r);
-            Step(progress, "Процессор..."); ScanCpu(r);
-            Step(progress, "Видеокарта..."); ScanGpu(r);
-            Step(progress, "Оперативная память и XMP..."); ScanRam(r);
-            Step(progress, "Монитор..."); ScanDisplay(r);
-            Step(progress, "Питание..."); ScanPower(r);
-            Step(progress, "Настройки Windows..."); ScanWindows(r);
-            Step(progress, "Фоновые программы..."); ScanBackground(r);
-            Step(progress, "Поиск Path of Exile 2..."); GameLocator.Locate(r);
-            Step(progress, "Анализ..."); Advisor.Analyze(r);
-            Step(progress, "Готово");
+            Step(progress, Loc.T("sc.os")); ScanOs(r);
+            Step(progress, Loc.T("sc.cpu")); ScanCpu(r);
+            Step(progress, Loc.T("sc.gpu")); ScanGpu(r);
+            Step(progress, Loc.T("sc.ram")); ScanRam(r);
+            Step(progress, Loc.T("sc.mon")); ScanDisplay(r);
+            Step(progress, Loc.T("sc.pwr")); ScanPower(r);
+            Step(progress, Loc.T("sc.win")); ScanWindows(r);
+            Step(progress, Loc.T("sc.bg")); ScanBackground(r);
+            Step(progress, Loc.T("sc.game")); GameLocator.Locate(r);
+            Step(progress, Loc.T("sc.an")); Advisor.Analyze(r);
+            Step(progress, Loc.T("st.ready"));
             return r;
         }
 
@@ -473,31 +473,31 @@ namespace Poe2Optimizer
 
         static readonly string[,] KnownBackground =
         {
-            { "nzxt cam", "NZXT CAM — известный источник микрофризов (опрос датчиков). Закрывайте на время игры." },
-            { "icue", "Corsair iCUE — опрос датчиков/подсветки, иногда даёт статтеры." },
-            { "armourycrate", "Armoury Crate — тяжёлый фон; оставьте только режим производительности." },
-            { "wallpaper32", "Wallpaper Engine — нагружает GPU; включите паузу при полноэкранных приложениях." },
-            { "wallpaper64", "Wallpaper Engine — нагружает GPU; включите паузу при полноэкранных приложениях." },
-            { "obs64", "OBS — запись/стрим съедает ресурсы GPU-энкодера и CPU." },
-            { "razer synapse", "Razer Synapse — фоновые сервисы, при статтерах закрывайте." },
-            { "signalrgb", "SignalRGB — нагрузка на CPU при эффектах подсветки." },
-            { "msedge", "Браузер с видео/вкладками использует GPU-декодер и ОЗУ." },
-            { "chrome", "Браузер с видео/вкладками использует GPU-декодер и ОЗУ." },
-            { "firefox", "Браузер с видео/вкладками использует GPU-декодер и ОЗУ." },
-            { "discord", "Discord: отключите оверлей и аппаратное ускорение, если есть статтеры." },
-            { "aida64", "AIDA64: частый опрос датчиков может давать микрофризы." },
-            { "hwinfo64", "HWiNFO: ставьте интервал опроса ≥ 2000 мс." },
-            { "lghub", "Logitech G HUB — иногда грузит CPU." },
-            { "onedrive", "OneDrive синхронизирует «Документы», где лежит конфиг PoE 2." },
-            { "nvidia overlay", "NVIDIA Overlay — расходует ~300–400 МБ ОЗУ и может давать микрофризы (отключается в NVIDIA App)." },
-            { "nvidia share", "NVIDIA Share / GeForce Experience Overlay — может вызывать микрофризы и потреблять ОЗУ/GPU." },
-            { "overwolf", "Overwolf — тяжёлый оверлей, частая причина статтеров и расхода ОЗУ." },
-            { "rtss", "RivaTuner Statistics Server (RTSS) — оверлей/хук кадра; при вылетах или фризах временно отключите." },
-            { "msiafterburner", "MSI Afterburner — мониторинг/оверлей; отключите опрос датчиков энергопотребления, если есть статтеры." },
-            { "medal", "Medal — фоновая запись клипов и оверлей нагружают GPU-энкодер и ОЗУ." },
-            { "outplayed", "Outplayed — фоновая запись и оверлей Overwolf расходуют ОЗУ и GPU." },
-            { "amdow", "AMD Radeon Overlay — при статтерах попробуйте отключить в Adrenalin." },
-            { "gameoverlayui", "Steam Overlay — при редких фризах можно отключить в свойствах PoE 2 в Steam." },
+            { "nzxt cam", "bg.nzxt" },
+            { "icue", "bg.icue" },
+            { "armourycrate", "bg.armoury" },
+            { "wallpaper32", "bg.wallpaper" },
+            { "wallpaper64", "bg.wallpaper" },
+            { "obs64", "bg.obs" },
+            { "razer synapse", "bg.razer" },
+            { "signalrgb", "bg.signalrgb" },
+            { "msedge", "bg.browser" },
+            { "chrome", "bg.browser" },
+            { "firefox", "bg.browser" },
+            { "discord", "bg.discord" },
+            { "aida64", "bg.aida" },
+            { "hwinfo64", "bg.hwinfo" },
+            { "lghub", "bg.lghub" },
+            { "onedrive", "bg.onedrive" },
+            { "nvidia overlay", "bg.nvov" },
+            { "nvidia share", "bg.nvshare" },
+            { "overwolf", "bg.overwolf" },
+            { "rtss", "bg.rtss" },
+            { "msiafterburner", "bg.ab" },
+            { "medal", "bg.medal" },
+            { "outplayed", "bg.outplayed" },
+            { "amdow", "bg.amdow" },
+            { "gameoverlayui", "bg.steamov" },
         };
 
         static readonly string[,] OverlayProcs =
@@ -510,7 +510,7 @@ namespace Poe2Optimizer
             { "outplayed", "Outplayed" },
             { "amdow", "AMD Overlay" },
             { "gameoverlayui", "Steam Overlay" },
-            { "discord", "Discord (если включён оверлей)" },
+            { "discord", "@bg.discord_ov" },
         };
 
         static readonly HashSet<string> BrowserProcs = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
@@ -525,8 +525,15 @@ namespace Poe2Optimizer
             "poe2optimizer"
         };
 
-        static void ScanBackground(SystemReport r)
+        public static void ScanBackground(SystemReport r)
         {
+            r.BackgroundApps.Clear();
+            r.ActiveOverlays.Clear();
+            r.HeavyRamApps.Clear();
+            r.SqlExpressRunning = false;
+            r.SqlServiceInfo = "";
+            r.SqlRamBytes = 0;
+            r.ActiveBrowsersCount = 0;
             var seen = new HashSet<string>();
             var seenOverlays = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             var browsers = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -553,7 +560,7 @@ namespace Poe2Optimizer
 
                 string n = rawName.ToLowerInvariant();
                 if (n == "browser" && seen.Add("yandex_browser"))
-                    r.BackgroundApps.Add(rawName + " (Яндекс Браузер) — видео/вкладки используют GPU-декодер и ОЗУ.");
+                    r.BackgroundApps.Add(Loc.F("bg.yandex", rawName));
                 if (BrowserProcs.Contains(n)) browsers.Add(n);
 
                 if (!RamSkipProcs.Contains(n) && !gameProcs.Contains(n) && ws > 0)
@@ -564,7 +571,7 @@ namespace Poe2Optimizer
                     int cnt;
                     cntByName.TryGetValue(n, out cnt);
                     cntByName[n] = cnt + 1;
-                    if (!displayByName.ContainsKey(n)) displayByName[n] = n == "browser" ? "Яндекс Браузер (browser)" : rawName;
+                    if (!displayByName.ContainsKey(n)) displayByName[n] = n == "browser" ? Loc.T("bg.yandex_name") : rawName;
                 }
 
                 string norm = n.Replace(" ", "");
@@ -572,13 +579,16 @@ namespace Poe2Optimizer
                 for (int i = 0; i < OverlayProcs.GetLength(0); i++)
                 {
                     if (norm.Contains(OverlayProcs[i, 0].Replace(" ", "")) && seenOverlays.Add(OverlayProcs[i, 1]))
-                        r.ActiveOverlays.Add(OverlayProcs[i, 1]);
+                    {
+                        string lbl = OverlayProcs[i, 1];
+                        r.ActiveOverlays.Add(lbl.StartsWith("@") ? Loc.T(lbl.Substring(1)) : lbl);
+                    }
                 }
                 for (int i = 0; i < KnownBackground.GetLength(0); i++)
                 {
                     string key = KnownBackground[i, 0];
                     if (norm.Contains(key.Replace(" ", "")) && seen.Add(KnownBackground[i, 1]))
-                        r.BackgroundApps.Add(rawName + " — " + KnownBackground[i, 1]);
+                        r.BackgroundApps.Add(rawName + " — " + Loc.T(KnownBackground[i, 1]));
                 }
             }
 
@@ -590,13 +600,13 @@ namespace Poe2Optimizer
                 if (state.Equals("Running", StringComparison.OrdinalIgnoreCase))
                 {
                     r.SqlExpressRunning = true;
-                    r.SqlServiceInfo = "служба MSSQL$SQLEXPRESS активна (запуск: " + (mode == "" ? "?" : mode) + ")";
+                    r.SqlServiceInfo = Loc.F("bg.sql_svc", mode == "" ? "?" : mode);
                 }
             }
             if (!r.SqlExpressRunning && sqlProcFound)
             {
                 r.SqlExpressRunning = true;
-                r.SqlServiceInfo = "запущен процесс sqlservr";
+                r.SqlServiceInfo = Loc.T("bg.sql_proc");
             }
 
             r.ActiveBrowsersCount = browsers.Count;
@@ -606,7 +616,7 @@ namespace Poe2Optimizer
                 int cnt = cntByName[kv.Key];
                 r.HeavyRamApps.Add(string.Format("{0}{1} — {2}",
                     displayByName[kv.Key],
-                    cnt > 1 ? " (" + Util.Plural(cnt, "процесс", "процесса", "процессов") + ")" : "",
+                    cnt > 1 ? " (" + Loc.Plural(cnt, "pl.proc") + ")" : "",
                     Util.Bytes(kv.Value)));
             }
         }

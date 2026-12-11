@@ -20,6 +20,11 @@ namespace Poe2Optimizer
         Plan plan;
         List<Tweak> tweaks;
         readonly PlanOptions opts = new PlanOptions();
+        AutoCacheSettings autoCache;
+        Timer gameWatchTimer;
+        bool wasGameRunning;
+        bool startupAutoCacheDone;
+        bool autoCacheBusy;
 
         readonly string overrideConfig;
         readonly string screenshotDir;
@@ -30,12 +35,13 @@ namespace Poe2Optimizer
         readonly List<Panel> pages = new List<Panel>();
         Label lblStatus, lblSafe;
         PoeProgressBar progress;
-        PoeButton btnScan, btnReport, btnLaunchGame, btnOpenCfg, btnClearShaders, btnGoOpt;
+        PoeButton btnScan, btnReport, btnLaunchGame, btnOpenCfg, btnClearShaders, btnAutoCache, btnGoOpt;
         PoeButton btnCalc, btnApply;
         PoeButton btnThrottle, btnMonitor, btnSaveBase, btnRecalc;
         PoeButton btnRestore, btnOpenDir, btnResetGame, btnRefresh, btnElevate;
-        PoeBanner driftBanner;
+        PoeBanner driftBanner, monBanner, bakBanner;
         Panel driftGap;
+        PoeCard cardDiag, cardChanges, cardTweaks, cardSheet, cardVerdict, cardMon, cardBackups;
         PoeLogView logScan, logSheet, logMon, logVerdict, logTweakDesc;
         PoeDataGridView dgvChanges, dgvTweaks, dgvBackups;
         PoeRadioButton rbMax, rbBal, rbEndgame, rbWeak;
@@ -57,6 +63,7 @@ namespace Poe2Optimizer
         {
             overrideConfig = overrideConfigPath;
             screenshotDir = screenshotFolder;
+            autoCache = AutoCacheSettings.Load();
             Text = "PoE II · Unofficial Optimizer";
             AutoScaleMode = AutoScaleMode.Dpi;
             Size = new Size(1260, 850);
@@ -69,12 +76,217 @@ namespace Poe2Optimizer
             var appIcon = PoeTheme.LoadAppIcon();
             if (appIcon != null) Icon = appIcon;
             BuildUi();
+            InitGameWatcher();
+            Loc.Changed += OnLanguageChanged;
             Shown += async (s, e) =>
             {
                 header.LayoutChildren();
                 await DoScan();
                 if (screenshotDir != null) TakeScreenshots();
             };
+        }
+
+        void InitGameWatcher()
+        {
+            gameWatchTimer = new Timer { Interval = 5000 };
+            gameWatchTimer.Tick += async (s, e) => await CheckGameExitTick();
+            SyncGameWatcher();
+        }
+
+        void SyncGameWatcher()
+        {
+            if (gameWatchTimer == null) return;
+            bool shouldWatch = screenshotDir == null && autoCache != null && autoCache.Enabled && autoCache.AfterGameExit;
+            if (shouldWatch && !gameWatchTimer.Enabled)
+            {
+                wasGameRunning = GameLocator.IsGameRunning();
+                gameWatchTimer.Start();
+            }
+            else if (!shouldWatch && gameWatchTimer.Enabled)
+            {
+                gameWatchTimer.Stop();
+                wasGameRunning = false;
+            }
+        }
+
+        async Task CheckGameExitTick()
+        {
+            if (autoCacheBusy || report == null || testing) return;
+            bool running = GameLocator.IsGameRunning();
+            if (wasGameRunning && !running)
+            {
+                wasGameRunning = false;
+                await Task.Delay(3000);
+                if (!IsDisposed && !GameLocator.IsGameRunning())
+                    await RunAutoCacheIfNeeded(AutoCacheTrigger.AfterGameExit);
+            }
+            else
+            {
+                wasGameRunning = running;
+            }
+        }
+
+        async Task<AutoCacheResult> RunAutoCacheIfNeeded(AutoCacheTrigger trigger)
+        {
+            var empty = new AutoCacheResult();
+            if (screenshotDir != null || report == null || autoCache == null || !autoCache.Enabled || autoCacheBusy)
+                return empty;
+            autoCacheBusy = true;
+            try
+            {
+                var res = await Task.Run(() => AutoCache.TryRun(report, autoCache, trigger));
+                if (!IsDisposed && res.Ran)
+                {
+                    UpdateQuickButtons();
+                    RenderTiles();
+                    if (plan != null) Calc();
+                    lblStatus.Text = Loc.F("ac.st_cleaned", res.ReasonText, Util.Bytes(res.FreedBytes));
+                }
+                else if (!IsDisposed)
+                {
+                    UpdateAutoCacheButton();
+                }
+                return res;
+            }
+            finally { autoCacheBusy = false; }
+        }
+
+        void OpenAutoCacheSettings()
+        {
+            using (var dlg = new AutoCacheDialog(autoCache, report))
+            {
+                if (dlg.ShowDialog(this) == DialogResult.OK)
+                {
+                    UpdateAutoCacheButton();
+                    SyncGameWatcher();
+                }
+            }
+        }
+
+        void UpdateAutoCacheButton()
+        {
+            if (btnAutoCache == null) return;
+            btnAutoCache.Text = AutoCache.ButtonLabel(autoCache);
+            tip.SetToolTip(btnAutoCache, AutoCache.ButtonTooltip(autoCache));
+        }
+
+        void OnLanguageChanged(object sender, EventArgs e)
+        {
+            if (IsDisposed) return;
+            if (InvokeRequired) { try { BeginInvoke(new Action(ApplyLanguage)); } catch { } return; }
+            ApplyLanguage();
+        }
+
+        void ApplyLanguage()
+        {
+            SuspendLayout();
+
+            btnElevate.Text = Loc.T("btn.elevate");
+            header.RefreshLocale(tip);
+            nav.UpdateTabTitles(Loc.T("tab.sys"), Loc.T("tab.opt"), Loc.T("tab.mon"), Loc.T("tab.bak"));
+            lblSafe.Text = Loc.T("st.safe");
+            tip.SetToolTip(lblSafe, Loc.T("st.safe_tip"));
+
+            // System page
+            btnScan.Text = Loc.T("btn.scan");
+            btnReport.Text = Loc.T("btn.report");
+            btnOpenCfg.Text = Loc.T("btn.opencfg");
+            tip.SetToolTip(btnClearShaders, Loc.T("btn.shaders_tip"));
+            UpdateAutoCacheButton();
+            btnLaunchGame.Text = Loc.T("btn.launch");
+            btnGoOpt.Text = Loc.T("btn.go_opt");
+            tCpu.HeaderText = Loc.T("tile.cpu");
+            tGpu.HeaderText = Loc.T("tile.gpu");
+            tRam.HeaderText = Loc.T("tile.ram");
+            tMon.HeaderText = Loc.T("tile.mon");
+            tGame.HeaderText = Loc.T("tile.game");
+            tSys.HeaderText = Loc.T("tile.sys");
+            cardDiag.Title = Loc.T("card.diag");
+            if (report != null)
+            {
+                UpdateQuickButtons();
+                report.Findings.Clear();
+                Scanner.ScanBackground(report);
+                Advisor.Analyze(report);
+                RenderTiles();
+                RenderFindings();
+            }
+            else
+            {
+                btnClearShaders.Text = Loc.T("btn.shaders");
+            }
+
+            // Optimize page
+            rbMax.Text = Loc.T("prof.max");
+            rbBal.Text = Loc.T("prof.bal");
+            rbEndgame.Text = Loc.T("prof.end");
+            rbWeak.Text = Loc.T("prof.weak");
+            tip.SetToolTip(rbEndgame, Loc.T("prof.end_tip"));
+            tip.SetToolTip(rbWeak, Loc.T("prof.weak_tip"));
+            cbAnti.Text = Loc.T("cb.anti");
+            cbCleanScreen.Text = Loc.T("cb.clean");
+            cbMuteSfx.Text = Loc.T("cb.sfx");
+            tip.SetToolTip(cbAnti, Loc.T("cb.anti_tip"));
+            tip.SetToolTip(cbCleanScreen, Loc.T("cb.clean_tip"));
+            tip.SetToolTip(cbMuteSfx, Loc.T("cb.sfx_tip"));
+            btnCalc.Text = Loc.T("btn.calc");
+            btnApply.Text = Loc.T("btn.apply");
+            dgvChanges.Columns[1].HeaderText = Loc.T("col.setting");
+            dgvChanges.Columns[2].HeaderText = Loc.T("col.change");
+            dgvChanges.Columns[3].HeaderText = Loc.T("col.impact");
+            dgvChanges.Columns[4].HeaderText = Loc.T("col.key");
+            dgvChanges.Columns[5].HeaderText = Loc.T("col.why");
+            cardChanges.Title = Loc.T("card.changes");
+            dgvTweaks.Columns[1].HeaderText = Loc.T("col.opt");
+            dgvTweaks.Columns[2].HeaderText = Loc.T("col.status");
+            cardTweaks.Title = Loc.T("card.tweaks");
+            cardSheet.Title = Loc.T("card.sheet");
+            UpdateDriftBanner();
+            if (report != null) Calc();
+            optToolbar.ReflowHeight();
+
+            // Monitor page
+            btnThrottle.Text = Loc.T("btn.throttle");
+            btnMonitor.Text = monitoring ? Loc.T("btn.mon_stop") : Loc.T("btn.mon_start");
+            btnSaveBase.Text = Loc.T("btn.save_base");
+            tip.SetToolTip(btnSaveBase, Loc.T("btn.save_base_tip"));
+            btnRecalc.Text = Loc.T("btn.recalc");
+            monBanner.BannerText = Loc.T("mon.banner");
+            cardVerdict.Title = Loc.T("card.verdict");
+            cardMon.Title = Loc.T("card.mon");
+            if (report == null || (!report.ThrottleTested && !report.MonitorDone))
+                RenderIdleVerdict();
+
+            // Backups page
+            btnRestore.Text = Loc.T("btn.restore");
+            btnOpenDir.Text = Loc.T("btn.opendir");
+            btnResetGame.Text = Loc.T("btn.reset");
+            btnRefresh.Text = Loc.T("btn.refresh");
+            bakBanner.BannerText = Loc.F("bak.banner", BackupSession.BackupsRoot);
+            dgvBackups.Columns[0].HeaderText = Loc.T("col.bpoint");
+            dgvBackups.Columns[1].HeaderText = Loc.T("col.bwhat");
+            dgvBackups.Columns[2].HeaderText = Loc.T("col.bpath");
+            cardBackups.Title = Loc.T("card.backups");
+            if (pages.Count > 3 && pages[3].Visible) RefreshBackups();
+
+            if (report == null) lblStatus.Text = Loc.T("st.ready");
+            ResumeLayout(true);
+            FinishResize();
+        }
+
+        void RenderIdleVerdict()
+        {
+            var existingBase = GameMonitor.LoadBaseline();
+            logVerdict.SetPlainText(
+                existingBase != null
+                    ? Loc.F("mon.base_info",
+                        existingBase.TakenAt.ToString("dd.MM.yyyy HH:mm"),
+                        existingBase.GpuAvg,
+                        existingBase.CpuMaxCoreAvg,
+                        existingBase.VramMaxMB,
+                        Loc.T("mon.mb"))
+                    : Loc.T("mon.idle"),
+                PoeTheme.TextMuted);
         }
 
         protected override void OnHandleCreated(EventArgs e)
@@ -133,14 +345,14 @@ namespace Poe2Optimizer
         {
             SuspendLayout();
 
-            btnElevate = Btn("Запустить от админа", PoeButtonStyle.Standard, Elevate);
-            header = new PoeHeaderPanel(btnElevate);
+            btnElevate = Btn(Loc.T("btn.elevate"), PoeButtonStyle.Standard, Elevate);
+            header = new PoeHeaderPanel(btnElevate, tip);
 
             nav = new PoeNavBar();
-            nav.SetTabs("I. СИСТЕМА", "II. ОПТИМИЗАЦИЯ", "III. МОНИТОРИНГ", "IV. БЭКАПЫ");
+            nav.SetTabs(Loc.T("tab.sys"), Loc.T("tab.opt"), Loc.T("tab.mon"), Loc.T("tab.bak"));
             nav.SelectedIndexChanged += (s, e) => ShowPage(nav.SelectedIndex);
 
-            // Статус-бар с короткой отметкой безопасности
+            // Status bar
             var status = new TableLayoutPanel
             {
                 Dock = DockStyle.Bottom,
@@ -160,7 +372,7 @@ namespace Poe2Optimizer
                 AutoEllipsis = true,
                 ForeColor = PoeTheme.TextMuted,
                 Font = PoeTheme.FontSmall,
-                Text = "Готово",
+                Text = Loc.T("st.ready"),
                 Margin = new Padding(0)
             };
             progress = new PoeProgressBar { Anchor = AnchorStyles.Right, Margin = new Padding(10, 0, 12, 0) };
@@ -170,10 +382,10 @@ namespace Poe2Optimizer
                 Anchor = AnchorStyles.Right,
                 ForeColor = PoeTheme.GoldMuted,
                 Font = PoeTheme.FontBadge,
-                Text = "Unofficial  ·  Не аффилирована с GGG  ·  Не трогает память игры и Content.ggpk",
+                Text = Loc.T("st.safe"),
                 Margin = new Padding(10, 0, 0, 0)
             };
-            tip.SetToolTip(lblSafe, "Неофициальная утилита (не связана с Grinding Gear Games). Работает при закрытой игре и меняет только poe2_production_Config.ini и стандартные настройки Windows.");
+            tip.SetToolTip(lblSafe, Loc.T("st.safe_tip"));
             status.Controls.Add(lblStatus, 0, 0);
             status.Controls.Add(progress, 1, 0);
             status.Controls.Add(lblSafe, 2, 0);
@@ -239,19 +451,21 @@ namespace Poe2Optimizer
 
         static void Fill(PoeCard card, Control c) { c.Dock = DockStyle.Fill; card.Body.Controls.Add(c); }
 
-        // ---------- I. Система ----------
+        // ---------- I. System ----------
         Panel PageSystem()
         {
             var p = new PoeWatermarkPanel();
             var bar = ActionBar();
-            btnScan = Btn("Сканировать заново", PoeButtonStyle.Standard, async () => await DoScan());
-            btnReport = Btn("Сохранить отчёт…", PoeButtonStyle.Standard, SaveReport);
-            btnOpenCfg = Btn("Папка конфига / фильтров", PoeButtonStyle.Standard, OpenConfigFolder);
-            btnClearShaders = Btn("Очистить шейдеры", PoeButtonStyle.Standard, ClearShadersNow);
-            btnLaunchGame = Btn("Запустить PoE 2", PoeButtonStyle.Standard, LaunchGame);
-            btnGoOpt = Btn("К оптимизации  →", PoeButtonStyle.Primary, () => nav.SelectedIndex = 1);
-            tip.SetToolTip(btnClearShaders, "Удаляет накопленный кэш шейдеров PoE 2. Полезно после крупных патчей при статтерах.");
-            bar.Controls.AddRange(new Control[] { btnScan, btnReport, btnOpenCfg, btnClearShaders, btnLaunchGame, btnGoOpt });
+            btnScan = Btn(Loc.T("btn.scan"), PoeButtonStyle.Standard, async () => await DoScan());
+            btnReport = Btn(Loc.T("btn.report"), PoeButtonStyle.Standard, SaveReport);
+            btnOpenCfg = Btn(Loc.T("btn.opencfg"), PoeButtonStyle.Standard, OpenConfigFolder);
+            btnClearShaders = Btn(Loc.T("btn.shaders"), PoeButtonStyle.Standard, ClearShadersNow);
+            btnAutoCache = Btn(AutoCache.ButtonLabel(autoCache), PoeButtonStyle.Standard, OpenAutoCacheSettings);
+            btnLaunchGame = Btn(Loc.T("btn.launch"), PoeButtonStyle.Standard, async () => await LaunchGame());
+            btnGoOpt = Btn(Loc.T("btn.go_opt"), PoeButtonStyle.Primary, () => nav.SelectedIndex = 1);
+            tip.SetToolTip(btnClearShaders, Loc.T("btn.shaders_tip"));
+            tip.SetToolTip(btnAutoCache, AutoCache.ButtonTooltip(autoCache));
+            bar.Controls.AddRange(new Control[] { btnScan, btnReport, btnOpenCfg, btnClearShaders, btnAutoCache, btnLaunchGame, btnGoOpt });
 
             int tileH = PoeStatTile.RecommendedHeight();
             var grid = new TableLayoutPanel
@@ -268,18 +482,18 @@ namespace Poe2Optimizer
             grid.RowStyles.Add(new RowStyle(SizeType.Percent, 50f));
             grid.RowStyles.Add(new RowStyle(SizeType.Percent, 50f));
 
-            tCpu = Tile("ПРОЦЕССОР"); tGpu = Tile("ВИДЕОКАРТА"); tRam = Tile("ПАМЯТЬ И XMP");
-            tMon = Tile("МОНИТОР"); tGame = Tile("PATH OF EXILE 2"); tSys = Tile("СИСТЕМА И ПИТАНИЕ");
+            tCpu = Tile(Loc.T("tile.cpu")); tGpu = Tile(Loc.T("tile.gpu")); tRam = Tile(Loc.T("tile.ram"));
+            tMon = Tile(Loc.T("tile.mon")); tGame = Tile(Loc.T("tile.game")); tSys = Tile(Loc.T("tile.sys"));
             grid.Controls.Add(tCpu, 0, 0); grid.Controls.Add(tGpu, 1, 0); grid.Controls.Add(tRam, 2, 0);
             grid.Controls.Add(tMon, 0, 1); grid.Controls.Add(tGame, 1, 1); grid.Controls.Add(tSys, 2, 1);
             tRam.Margin = new Padding(0, 0, 0, 8);
             tSys.Margin = new Padding(0, 0, 0, 8);
 
-            var card = new PoeCard("ДИАГНОСТИКА И РЕКОМЕНДАЦИИ", flush: true) { Dock = DockStyle.Fill };
+            cardDiag = new PoeCard(Loc.T("card.diag"), flush: true) { Dock = DockStyle.Fill };
             logScan = new PoeLogView(PoeTheme.FontBody, 16, 12);
-            Fill(card, logScan);
+            Fill(cardDiag, logScan);
 
-            p.Controls.Add(card);
+            p.Controls.Add(cardDiag);
             p.Controls.Add(Gap(4));
             p.Controls.Add(grid);
             p.Controls.Add(bar);
@@ -288,25 +502,25 @@ namespace Poe2Optimizer
 
         PoeStatTile Tile(string h) { var t = new PoeStatTile(h, tip); t.Dock = DockStyle.Fill; return t; }
 
-        // ---------- II. Оптимизация ----------
+        // ---------- II. Optimize ----------
         Panel PageOptimize()
         {
             var p = new PoeWatermarkPanel();
             optToolbar = new PoeToolbarCard();
-            rbMax = new PoeRadioButton("Макс. FPS", true);
-            rbBal = new PoeRadioButton("Баланс", false);
-            rbEndgame = new PoeRadioButton("Карты / Breach", false);
-            rbWeak = new PoeRadioButton("Слабый ПК", false);
-            tip.SetToolTip(rbEndgame, "Минимум фризов в густых пачках: упор на Dynamic Culling, динамическое разрешение и низкую нагрузку звука.");
-            tip.SetToolTip(rbWeak, "Агрессивная оптимизация для слабых ПК и ноутбуков: графика в минимум, лимит 60 FPS, отключение SFX на CPU (=false).");
+            rbMax = new PoeRadioButton(Loc.T("prof.max"), true);
+            rbBal = new PoeRadioButton(Loc.T("prof.bal"), false);
+            rbEndgame = new PoeRadioButton(Loc.T("prof.end"), false);
+            rbWeak = new PoeRadioButton(Loc.T("prof.weak"), false);
+            tip.SetToolTip(rbEndgame, Loc.T("prof.end_tip"));
+            tip.SetToolTip(rbWeak, Loc.T("prof.weak_tip"));
 
             var sep = new Panel { Width = 1, Height = 20, BackColor = PoeTheme.BorderSubtle, Margin = new Padding(0, 6, 14, 4) };
-            cbAnti = new PoeCheckBox("Анти-троттлинг", false);
-            cbCleanScreen = new PoeCheckBox("Чистый экран", false);
-            cbMuteSfx = new PoeCheckBox("Без SFX (=false, CPU ↑)", false) { Margin = new Padding(0, 0, 16, 4) };
-            tip.SetToolTip(cbAnti, "Снижает лимит FPS и активирует эффективный Turbo Boost для ноутбуков и горячих ПК.");
-            tip.SetToolTip(cbCleanScreen, "Уменьшает визуальный шум от скилов: Bloom → 0, отключает экранные эффекты, Runic Ward, искажения времени и анимации UI, активирует Dynamic Culling. Архивы игры не трогает.");
-            tip.SetToolTip(cbMuteSfx, "Неофициальный твик конфига (на свой страх и риск): отключает CPU-декодирование SFX и музыки (=false). Лутфильтр, боссы и чат остаются.");
+            cbAnti = new PoeCheckBox(Loc.T("cb.anti"), false);
+            cbCleanScreen = new PoeCheckBox(Loc.T("cb.clean"), false);
+            cbMuteSfx = new PoeCheckBox(Loc.T("cb.sfx"), false) { Margin = new Padding(0, 0, 16, 4) };
+            tip.SetToolTip(cbAnti, Loc.T("cb.anti_tip"));
+            tip.SetToolTip(cbCleanScreen, Loc.T("cb.clean_tip"));
+            tip.SetToolTip(cbMuteSfx, Loc.T("cb.sfx_tip"));
 
             rbMax.CheckedChanged += (s, e) => { if (rbMax.Checked) OnProfileChanged(); };
             rbBal.CheckedChanged += (s, e) => { if (rbBal.Checked) OnProfileChanged(); };
@@ -330,8 +544,8 @@ namespace Poe2Optimizer
             };
             cbMuteSfx.CheckedChanged += (s, e) => AutoCalc();
 
-            btnCalc = Btn("Пересчитать", PoeButtonStyle.Standard, Calc);
-            btnApply = Btn("ПРИМЕНИТЬ С БЭКАПОМ", PoeButtonStyle.Primary, async () => await DoApply());
+            btnCalc = Btn(Loc.T("btn.calc"), PoeButtonStyle.Standard, Calc);
+            btnApply = Btn(Loc.T("btn.apply"), PoeButtonStyle.Primary, async () => await DoApply());
             optToolbar.Items.AddRange(new Control[] { rbMax, rbBal, rbEndgame, rbWeak, sep, cbAnti, cbCleanScreen, cbMuteSfx, btnCalc, btnApply });
             optToolbar.ReflowHeight();
 
@@ -339,7 +553,7 @@ namespace Poe2Optimizer
             driftGap = Gap(8);
             driftGap.Visible = false;
 
-            // Верх: изменения конфига (+ колонка «Эффект»)
+            // Top: config changes
             dgvChanges = new PoeDataGridView();
             PoeTheme.StyleGrid(dgvChanges);
             dgvChanges.Columns.Add(new DataGridViewCheckBoxColumn
@@ -350,23 +564,23 @@ namespace Poe2Optimizer
                 AutoSizeMode = DataGridViewAutoSizeColumnMode.None,
                 Resizable = DataGridViewTriState.False
             });
-            dgvChanges.Columns.Add(TextCol("Настройка", 22, 130));
-            var colChange = TextCol("Было → Станет", 17, 120);
+            dgvChanges.Columns.Add(TextCol(Loc.T("col.setting"), 22, 130));
+            var colChange = TextCol(Loc.T("col.change"), 17, 120);
             colChange.DefaultCellStyle.Font = PoeTheme.FontBodyBold;
             colChange.DefaultCellStyle.ForeColor = PoeTheme.Gold;
             colChange.DefaultCellStyle.SelectionForeColor = PoeTheme.Gold;
             dgvChanges.Columns.Add(colChange);
-            var colImp = TextCol("Эффект", 11, 84);
+            var colImp = TextCol(Loc.T("col.impact"), 11, 84);
             colImp.DefaultCellStyle.Font = PoeTheme.FontSmallBold;
             colImp.DefaultCellStyle.ForeColor = PoeTheme.Ok;
             colImp.DefaultCellStyle.SelectionForeColor = PoeTheme.Ok;
             dgvChanges.Columns.Add(colImp);
-            var colKey = TextCol("Ключ INI", 16, 120);
+            var colKey = TextCol(Loc.T("col.key"), 16, 120);
             colKey.DefaultCellStyle.Font = PoeTheme.FontMonoSmall;
             colKey.DefaultCellStyle.ForeColor = PoeTheme.TextMuted;
             colKey.DefaultCellStyle.SelectionForeColor = PoeTheme.TextSecondary;
             dgvChanges.Columns.Add(colKey);
-            dgvChanges.Columns.Add(TextCol("Почему", 34, 175));
+            dgvChanges.Columns.Add(TextCol(Loc.T("col.why"), 34, 175));
             for (int i = 1; i < dgvChanges.Columns.Count; i++) dgvChanges.Columns[i].ReadOnly = true;
             dgvChanges.CurrentCellDirtyStateChanged += (s, e) => { if (dgvChanges.IsCurrentCellDirty) dgvChanges.CommitEdit(DataGridViewDataErrorContexts.Commit); };
             dgvChanges.CellValueChanged += (s, e) =>
@@ -377,10 +591,10 @@ namespace Poe2Optimizer
                 c.Enabled = Convert.ToBoolean(dgvChanges.Rows[e.RowIndex].Cells[0].Value);
                 UpdatePlanStatus();
             };
-            var cardChanges = new PoeCard("ИЗМЕНЕНИЯ КОНФИГА  ·  POE2_PRODUCTION_CONFIG.INI", flush: true);
+            cardChanges = new PoeCard(Loc.T("card.changes"), flush: true);
             Fill(cardChanges, dgvChanges);
 
-            // Низ слева: системные твики + описание
+            // Bottom left: Windows tweaks + description
             dgvTweaks = new PoeDataGridView { Dock = DockStyle.Fill, Margin = new Padding(0) };
             PoeTheme.StyleGrid(dgvTweaks);
             dgvTweaks.Columns.Add(new DataGridViewCheckBoxColumn
@@ -391,8 +605,8 @@ namespace Poe2Optimizer
                 AutoSizeMode = DataGridViewAutoSizeColumnMode.None,
                 Resizable = DataGridViewTriState.False
             });
-            dgvTweaks.Columns.Add(TextCol("Оптимизация", 68, 148));
-            var colSt = TextCol("Статус", 32, 96);
+            dgvTweaks.Columns.Add(TextCol(Loc.T("col.opt"), 68, 148));
+            var colSt = TextCol(Loc.T("col.status"), 32, 96);
             colSt.DefaultCellStyle.Font = PoeTheme.FontSmallBold;
             dgvTweaks.Columns.Add(colSt);
             dgvTweaks.Columns[1].ReadOnly = true;
@@ -428,12 +642,12 @@ namespace Poe2Optimizer
             tweaksLayout.Controls.Add(descLine, 0, 1);
             tweaksLayout.Controls.Add(logTweakDesc, 0, 2);
 
-            var cardTweaks = new PoeCard("СИСТЕМНЫЕ ОПТИМИЗАЦИИ WINDOWS", flush: true);
+            cardTweaks = new PoeCard(Loc.T("card.tweaks"), flush: true);
             Fill(cardTweaks, tweaksLayout);
 
-            // Низ справа: лист настроек
+            // Bottom right: settings sheet
             logSheet = new PoeLogView(PoeTheme.FontSheet, 14, 10);
-            var cardSheet = new PoeCard("ЛИСТ НАСТРОЕК И РУЧНЫЕ РЕКОМЕНДАЦИИ", flush: true);
+            cardSheet = new PoeCard(Loc.T("card.sheet"), flush: true);
             Fill(cardSheet, logSheet);
 
             splitLower = new PoeSplitContainer(Orientation.Vertical);
@@ -485,24 +699,28 @@ namespace Poe2Optimizer
             adjustingSplitters = true;
             try
             {
-                const int minTop = 160, minBot = 200;
                 int availH = splitOpt.Height - splitOpt.SplitterWidth;
-                if (availH >= minTop + minBot)
+                if (availH > 80)
                 {
+                    int minTop = Math.Min(160, availH / 3);
+                    int minBot = Math.Min(200, availH / 3);
                     if (splitOpt.Panel1MinSize != minTop) splitOpt.Panel1MinSize = minTop;
                     if (splitOpt.Panel2MinSize != minBot) splitOpt.Panel2MinSize = minBot;
                     int targetH = (int)Math.Round(splitOpt.Height * ratioOpt);
                     splitOpt.SplitterDistance = Math.Max(minTop, Math.Min(availH - minBot, targetH));
+                    splitOpt.PerformLayout();
                 }
 
-                const int minLeft = 320, minRight = 280;
                 int availW = splitLower.Width - splitLower.SplitterWidth;
-                if (availW >= minLeft + minRight)
+                if (availW > 120)
                 {
+                    int minLeft = Math.Min(320, availW / 3);
+                    int minRight = Math.Min(280, availW / 3);
                     if (splitLower.Panel1MinSize != minLeft) splitLower.Panel1MinSize = minLeft;
                     if (splitLower.Panel2MinSize != minRight) splitLower.Panel2MinSize = minRight;
                     int targetW = (int)Math.Round(splitLower.Width * ratioLower);
                     splitLower.SplitterDistance = Math.Max(minLeft, Math.Min(availW - minRight, targetW));
+                    splitLower.PerformLayout();
                 }
                 splitInit = true;
             }
@@ -510,40 +728,31 @@ namespace Poe2Optimizer
             finally { adjustingSplitters = false; }
         }
 
-        // ---------- III. Мониторинг ----------
+        // ---------- III. Monitor ----------
         Panel PageMonitor()
         {
             var p = new PoeWatermarkPanel();
             var bar = ActionBar();
-            btnThrottle = Btn("Тест троттлинга CPU (60 с)", PoeButtonStyle.Standard, async () => await DoThrottle());
-            btnMonitor = Btn("Старт мониторинга игры", PoeButtonStyle.Standard, ToggleMonitor);
-            btnSaveBase = Btn("Сохранить как «ДО»", PoeButtonStyle.Standard, SaveMonitorBaseline);
+            btnThrottle = Btn(Loc.T("btn.throttle"), PoeButtonStyle.Standard, async () => await DoThrottle());
+            btnMonitor = Btn(Loc.T("btn.mon_start"), PoeButtonStyle.Standard, ToggleMonitor);
+            btnSaveBase = Btn(Loc.T("btn.save_base"), PoeButtonStyle.Standard, SaveMonitorBaseline);
             btnSaveBase.Enabled = false;
-            btnRecalc = Btn("Пересчитать по результатам  →", PoeButtonStyle.Primary, () => { nav.SelectedIndex = 1; Calc(); });
-            tip.SetToolTip(btnSaveBase, "Сохраняет текущий замер как эталон ДО оптимизации. Следующий замер автоматически покажет разницу ДО → ПОСЛЕ.");
+            btnRecalc = Btn(Loc.T("btn.recalc"), PoeButtonStyle.Primary, () => { nav.SelectedIndex = 1; Calc(); });
+            tip.SetToolTip(btnSaveBase, Loc.T("btn.save_base_tip"));
             bar.Controls.AddRange(new Control[] { btnThrottle, btnMonitor, btnSaveBase, btnRecalc });
 
-            var banner = new PoeBanner(
-                "• Тест троттлинга — 60 с нагрузки на CPU для проверки удержания частот. Перед стартом закройте игру.\n" +
-                "• Мониторинг «ДО / ПОСЛЕ» — нажмите «Старт», поиграйте 2–5 минут на карте → «Стоп и анализ» → «Сохранить как «ДО»». После оптимизации повторите — программа сравнит показатели.\n" +
-                "• Только пассивное чтение счётчиков Windows, без вмешательства в процесс игры.");
+            monBanner = new PoeBanner(Loc.T("mon.banner"));
 
-            var cardVerdict = new PoeCard("ВЕРДИКТ И СРАВНЕНИЕ  «ДО / ПОСЛЕ»", flush: true)
+            cardVerdict = new PoeCard(Loc.T("card.verdict"), flush: true)
             {
                 Dock = DockStyle.Bottom,
                 Height = Math.Max(142, PoeTheme.FontBody.Height * 5 + 58)
             };
             logVerdict = new PoeLogView(PoeTheme.FontBody, 14, 10);
-            var existingBase = GameMonitor.LoadBaseline();
-            logVerdict.SetPlainText(
-                existingBase != null
-                    ? string.Format("Сохранён эталон «ДО» от {0:dd.MM.yyyy HH:mm} (GPU {1:0}%, CPU пик. ядро {2:0}%, VRAM {3:0} МБ). После нового замера появится сравнение.",
-                        existingBase.TakenAt, existingBase.GpuAvg, existingBase.CpuMaxCoreAvg, existingBase.VramMaxMB)
-                    : "Запустите тест троттлинга или мониторинг игры — здесь появится вывод.",
-                PoeTheme.TextMuted);
+            RenderIdleVerdict();
             Fill(cardVerdict, logVerdict);
 
-            var cardMon = new PoeCard("ТЕЛЕМЕТРИЯ В РЕАЛЬНОМ ВРЕМЕНИ", flush: true) { Dock = DockStyle.Fill };
+            cardMon = new PoeCard(Loc.T("card.mon"), flush: true) { Dock = DockStyle.Fill };
             logMon = new PoeLogView(PoeTheme.FontMonoSmall, 14, 10) { MaxParagraphs = 2000 };
             Fill(cardMon, logMon);
 
@@ -551,48 +760,45 @@ namespace Poe2Optimizer
             p.Controls.Add(Gap(10).WithDock(DockStyle.Bottom));
             p.Controls.Add(cardVerdict);
             p.Controls.Add(Gap(10));
-            p.Controls.Add(banner);
+            p.Controls.Add(monBanner);
             p.Controls.Add(bar);
             return p;
         }
 
-        // ---------- IV. Бэкапы ----------
+        // ---------- IV. Backups ----------
         Panel PageBackups()
         {
             var p = new PoeWatermarkPanel();
             var bar = ActionBar();
-            btnRestore = Btn("Откатить выбранный бэкап", PoeButtonStyle.Primary, DoRestore);
-            btnOpenDir = Btn("Открыть папку", PoeButtonStyle.Standard, () => { var d = SelectedBackup(); if (d != null) Process.Start("explorer.exe", "\"" + d + "\""); });
-            btnResetGame = Btn("Сброс игры к заводским", PoeButtonStyle.Danger, DoResetGame);
-            btnRefresh = Btn("Обновить", PoeButtonStyle.Standard, RefreshBackups);
+            btnRestore = Btn(Loc.T("btn.restore"), PoeButtonStyle.Primary, DoRestore);
+            btnOpenDir = Btn(Loc.T("btn.opendir"), PoeButtonStyle.Standard, () => { var d = SelectedBackup(); if (d != null) Process.Start("explorer.exe", "\"" + d + "\""); });
+            btnResetGame = Btn(Loc.T("btn.reset"), PoeButtonStyle.Danger, DoResetGame);
+            btnRefresh = Btn(Loc.T("btn.refresh"), PoeButtonStyle.Standard, RefreshBackups);
             bar.Controls.AddRange(new Control[] { btnRestore, btnOpenDir, btnResetGame, btnRefresh });
 
-            var banner = new PoeBanner(
-                "• Перед каждым применением создаётся точка восстановления с автономным файлом RESTORE.cmd (откат конфига, реестра и схемы питания).\n" +
-                "• «Заводские настройки» (_ORIGINAL) — снимок до первого запуска оптимизатора.\n" +
-                "• Папка бэкапов: " + BackupSession.BackupsRoot);
+            bakBanner = new PoeBanner(Loc.F("bak.banner", BackupSession.BackupsRoot));
 
             dgvBackups = new PoeDataGridView();
             PoeTheme.StyleGrid(dgvBackups);
             dgvBackups.ReadOnly = true;
-            dgvBackups.Columns.Add(TextCol("Точка восстановления", 26, 165));
-            dgvBackups.Columns.Add(TextCol("Что изменено", 32, 195));
-            var colDir = TextCol("Путь", 42, 240);
+            dgvBackups.Columns.Add(TextCol(Loc.T("col.bpoint"), 26, 165));
+            dgvBackups.Columns.Add(TextCol(Loc.T("col.bwhat"), 32, 195));
+            var colDir = TextCol(Loc.T("col.bpath"), 42, 240);
             colDir.DefaultCellStyle.Font = PoeTheme.FontMonoSmall;
             colDir.DefaultCellStyle.ForeColor = PoeTheme.TextMuted;
             colDir.DefaultCellStyle.SelectionForeColor = PoeTheme.TextSecondary;
             dgvBackups.Columns.Add(colDir);
-            var card = new PoeCard("ТОЧКИ ВОССТАНОВЛЕНИЯ", flush: true) { Dock = DockStyle.Fill };
-            Fill(card, dgvBackups);
+            cardBackups = new PoeCard(Loc.T("card.backups"), flush: true) { Dock = DockStyle.Fill };
+            Fill(cardBackups, dgvBackups);
 
-            p.Controls.Add(card);
+            p.Controls.Add(cardBackups);
             p.Controls.Add(Gap(10));
-            p.Controls.Add(banner);
+            p.Controls.Add(bakBanner);
             p.Controls.Add(bar);
             return p;
         }
 
-        // ============================== Быстрые действия ==============================
+        // ============================== Quick actions ==============================
         void OpenConfigFolder()
         {
             try
@@ -601,7 +807,7 @@ namespace Poe2Optimizer
                     ? Path.GetDirectoryName(report.Game.ConfigPath)
                     : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), @"My Games\Path of Exile 2");
                 if (Directory.Exists(dir)) Process.Start("explorer.exe", "\"" + dir + "\"");
-                else MessageBox.Show(this, "Папка не найдена:\n" + dir, "POE2 Optimizer", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                else MessageBox.Show(this, Loc.F("dlg.folder_404", dir), "POE2 Optimizer", MessageBoxButtons.OK, MessageBoxIcon.Information);
             }
             catch (Exception ex) { MessageBox.Show(this, ex.Message, "POE2 Optimizer", MessageBoxButtons.OK, MessageBoxIcon.Warning); }
         }
@@ -609,61 +815,65 @@ namespace Poe2Optimizer
         void ClearShadersNow()
         {
             if (report == null) return;
-            if (GameLocator.IsGameRunning()) { MessageBox.Show(this, "Сначала закройте Path of Exile 2.", "Игра запущена", MessageBoxButtons.OK, MessageBoxIcon.Warning); return; }
-            if (report.Game.ShaderCacheDirs.Count == 0 || report.Game.ShaderCacheBytes == 0) { MessageBox.Show(this, "Кэш шейдеров PoE 2 не найден или уже очищен.", "Очистка шейдеров"); return; }
+            if (GameLocator.IsGameRunning()) { MessageBox.Show(this, Loc.T("dlg.close_game"), Loc.T("dlg.running_title"), MessageBoxButtons.OK, MessageBoxIcon.Warning); return; }
+            if (report.Game.ShaderCacheDirs.Count == 0 || report.Game.ShaderCacheBytes == 0) { MessageBox.Show(this, Loc.T("dlg.shd_none"), Loc.T("dlg.shd_title")); return; }
             string sizeStr = Util.Bytes(report.Game.ShaderCacheBytes);
-            if (MessageBox.Show(this, "Очистить содержимое папок кэша шейдеров PoE 2 (" + sizeStr + ")? Сами папки сохранятся.\n\nНа первых 1–2 картах игра заново скомпилирует шейдеры — возможны короткие подлагивания.", "Очистка шейдеров", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
+            if (MessageBox.Show(this, Loc.F("dlg.shd_confirm", sizeStr), Loc.T("dlg.shd_title"), MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
             long freed; List<string> errs;
             int cnt = Engine.ClearShaderCache(report, out freed, out errs);
             UpdateQuickButtons();
             RenderTiles();
             Calc();
-            lblStatus.Text = "Кэш шейдеров очищен: освобождено " + Util.Bytes(freed) + ".";
+            lblStatus.Text = Loc.F("st.shd_done", Util.Bytes(freed));
             if (errs.Count > 0)
-                MessageBox.Show(this, "Очищено: " + Util.Plural(cnt, "папка", "папки", "папок") + " (" + Util.Bytes(freed) + ").\nЗанятые файлы пропущены:\n" + string.Join("\n", errs), "Очистка шейдеров", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                MessageBox.Show(this, Loc.F("dlg.shd_warn", Loc.Plural(cnt, "pl.folder"), Util.Bytes(freed), string.Join("\n", errs)), Loc.T("dlg.shd_title"), MessageBoxButtons.OK, MessageBoxIcon.Warning);
         }
 
-        void LaunchGame()
+        async Task LaunchGame()
         {
             if (report == null || report.Game.InstallDir == null)
             {
-                MessageBox.Show(this, "Установленная копия Path of Exile 2 не найдена.", "Запуск игры", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                MessageBox.Show(this, Loc.T("dlg.launch_404"), Loc.T("dlg.launch_title"), MessageBoxButtons.OK, MessageBoxIcon.Information);
                 return;
             }
+            AutoCacheResult acRes = await RunAutoCacheIfNeeded(AutoCacheTrigger.BeforeGameLaunch);
             try
             {
                 if (report.Game.Source.StartsWith("Steam", StringComparison.OrdinalIgnoreCase))
                     Process.Start(new ProcessStartInfo("steam://rungameid/" + GameLocator.SteamAppId) { UseShellExecute = true });
                 else if (report.Game.Exes.Count > 0)
                     Process.Start(new ProcessStartInfo(report.Game.Exes[0]) { WorkingDirectory = report.Game.InstallDir, UseShellExecute = true });
-                lblStatus.Text = "Запуск Path of Exile 2…";
+                lblStatus.Text = acRes.Ran
+                    ? Loc.F("ac.st_cleaned", acRes.ReasonText, Util.Bytes(acRes.FreedBytes)) + "  " + Loc.T("st.launching")
+                    : Loc.T("st.launching");
             }
-            catch (Exception ex) { MessageBox.Show(this, "Не удалось запустить игру: " + ex.Message, "Запуск игры", MessageBoxButtons.OK, MessageBoxIcon.Warning); }
+            catch (Exception ex) { MessageBox.Show(this, Loc.F("dlg.launch_err", ex.Message), Loc.T("dlg.launch_title"), MessageBoxButtons.OK, MessageBoxIcon.Warning); }
         }
 
         void UpdateQuickButtons()
         {
             if (report == null) return;
             btnClearShaders.Text = report.Game.ShaderCacheBytes > 0
-                ? "Очистить шейдеры (" + Util.Bytes(report.Game.ShaderCacheBytes) + ")"
-                : "Шейдеры очищены";
+                ? Loc.F("btn.shaders_n", Util.Bytes(report.Game.ShaderCacheBytes))
+                : Loc.T("btn.shaders_done");
             btnClearShaders.Enabled = report.Game.ShaderCacheDirs.Count > 0 && report.Game.ShaderCacheBytes > 0;
             btnLaunchGame.Enabled = report.Game.InstallDir != null;
+            UpdateAutoCacheButton();
         }
 
         void SaveMonitorBaseline()
         {
             if (report == null || report.LastSnapshot == null) return;
             GameMonitor.SaveBaseline(report.LastSnapshot);
-            lblStatus.Text = "Эталон «ДО» сохранён. После применения оптимизации проведите повторный замер.";
+            lblStatus.Text = Loc.T("st.base_saved");
         }
 
-        // ============================== Логика ==============================
+        // ============================== Logic ==============================
         void Busy(bool on, string text)
         {
             progress.Visible = on;
             lblStatus.Text = text;
-            foreach (var b in new[] { btnScan, btnCalc, btnApply, btnThrottle, btnRestore, btnResetGame, btnGoOpt, btnClearShaders })
+            foreach (var b in new[] { btnScan, btnCalc, btnApply, btnThrottle, btnRestore, btnResetGame, btnGoOpt, btnClearShaders, btnAutoCache })
                 if (b != null) b.Enabled = !on;
             if (!on && report != null) UpdateQuickButtons();
             if (testing || monitoring) { btnApply.Enabled = false; btnScan.Enabled = false; }
@@ -683,9 +893,9 @@ namespace Poe2Optimizer
 
         async Task DoScan()
         {
-            Busy(true, "Сканирование системы…");
+            Busy(true, Loc.T("st.scanning"));
             logScan.Clear();
-            var sr = await Task.Run(() => Scanner.Scan(t => { try { BeginInvoke(new Action(() => lblStatus.Text = "Сканирование: " + t)); } catch { } }));
+            var sr = await Task.Run(() => Scanner.Scan(t => { try { BeginInvoke(new Action(() => lblStatus.Text = Loc.F("st.scanning_step", t))); } catch { } }));
             if (overrideConfig != null)
             {
                 sr.Game.ConfigPath = overrideConfig;
@@ -700,13 +910,28 @@ namespace Poe2Optimizer
                 sr.LastSnapshot = report.LastSnapshot;
             }
             report = sr;
+            AutoCacheResult acRes = null;
+            if (!startupAutoCacheDone)
+            {
+                startupAutoCacheDone = true;
+                acRes = await RunAutoCacheIfNeeded(AutoCacheTrigger.AppStart);
+                if (acRes.Ran)
+                {
+                    report.Findings.Clear();
+                    Advisor.Analyze(report);
+                }
+            }
             suppressCalc = true;
             cbAnti.Checked = report.IsLaptop || report.CpuThrottleDetected;
             suppressCalc = false;
             RenderFindings();
             UpdateDriftBanner();
             Calc();
-            Busy(false, "Сканирование завершено. Проверьте рекомендации и перейдите во вкладку «Оптимизация».");
+            string doneMsg = (acRes != null && acRes.Ran)
+                ? Loc.F("ac.st_cleaned", acRes.ReasonText, Util.Bytes(acRes.FreedBytes))
+                : Loc.T("st.scan_done");
+            Busy(false, doneMsg);
+            SyncGameWatcher();
         }
 
         void UpdateDriftBanner()
@@ -714,9 +939,11 @@ namespace Poe2Optimizer
             var drift = report != null && report.Game.ConfigExists ? Engine.CheckPatchDrift(report.Game.ConfigPath) : null;
             if (drift != null)
             {
-                driftBanner.BannerText = string.Format(
-                    "▲  Обнаружены изменения конфига после последнего применения («{0}» от {1:dd.MM.yyyy}): {2} ({3}). Возможно, вышел патч PoE 2 — нажмите «ПРИМЕНИТЬ С БЭКАПОМ», чтобы вернуть настройки.",
-                    drift.ProfileName, drift.AppliedAt, Util.Plural(drift.ChangedCount, "изменённый параметр", "изменённых параметра", "изменённых параметров"), string.Join(", ", drift.Keys.Take(5)) + (drift.Keys.Count > 5 ? "…" : ""));
+                driftBanner.BannerText = Loc.F("drift.banner",
+                    drift.ProfileName,
+                    drift.AppliedAt.ToString("dd.MM.yyyy"),
+                    Loc.Plural(drift.ChangedCount, "pl.param"),
+                    string.Join(", ", drift.Keys.Take(5)) + (drift.Keys.Count > 5 ? "…" : ""));
                 driftBanner.Visible = true;
                 driftGap.Visible = true;
             }
@@ -733,41 +960,49 @@ namespace Poe2Optimizer
             var g = r.MainGpu;
             Color tierC = r.CpuTier >= 4 ? PoeTheme.Ok : r.CpuTier >= 3 ? PoeTheme.BorderGold : PoeTheme.Warn;
             tCpu.SetData(r.CpuName, string.Format("{0} / {1}{2}",
-                Util.Plural(r.CpuCores, "ядро", "ядра", "ядер"),
-                Util.Plural(r.CpuThreads, "поток", "потока", "потоков"),
-                r.CpuX3D ? " · 3D V-Cache" : ""), "КЛАСС " + r.CpuTier + "/5", tierC);
+                Loc.Plural(r.CpuCores, "pl.core"),
+                Loc.Plural(r.CpuThreads, "pl.thread"),
+                r.CpuX3D ? " · 3D V-Cache" : ""), Loc.F("tile.tier", r.CpuTier), tierC);
 
             Color gC = g.Tier >= 4 ? PoeTheme.Ok : g.Tier >= 3 ? PoeTheme.BorderGold : PoeTheme.Warn;
-            string drv = g.DriverDate.HasValue ? "драйвер " + g.DriverDate.Value.ToString("dd.MM.yyyy") : (g.DriverVersion != "" ? "драйвер " + g.DriverVersion : "");
-            tGpu.SetData(g.Name, (g.VramMB > 0 ? Util.Bytes(g.VramMB * 1048576L) + " VRAM" : "VRAM ?") + (drv != "" ? " · " + drv : ""), "КЛАСС " + g.Tier + "/5", gC);
+            string drv = g.DriverDate.HasValue ? Loc.F("tile.driver", g.DriverDate.Value.ToString("dd.MM.yyyy"))
+                       : (g.DriverVersion != "" ? Loc.F("tile.driver", g.DriverVersion) : "");
+            tGpu.SetData(g.Name, (g.VramMB > 0 ? Util.Bytes(g.VramMB * 1048576L) + " VRAM" : "VRAM ?") + (drv != "" ? " · " + drv : ""), Loc.F("tile.tier", g.Tier), gC);
 
             string xb; Color xc;
             switch (r.XmpStatus)
             {
-                case "on": xb = "XMP ВКЛ"; xc = PoeTheme.Ok; break;
-                case "off": xb = "XMP ВЫКЛ"; xc = PoeTheme.Crit; break;
-                case "likely_off": xb = "XMP ?"; xc = PoeTheme.Warn; break;
-                case "n/a": xb = "XMP Н/Д"; xc = PoeTheme.GoldSoft; break;
-                default: xb = "XMP ?"; xc = PoeTheme.GoldSoft; break;
+                case "on": xb = Loc.T("tile.xmp_on"); xc = PoeTheme.Ok; break;
+                case "off": xb = Loc.T("tile.xmp_off"); xc = PoeTheme.Crit; break;
+                case "likely_off": xb = Loc.T("tile.xmp_q"); xc = PoeTheme.Warn; break;
+                case "n/a": xb = Loc.T("tile.xmp_na"); xc = PoeTheme.GoldSoft; break;
+                default: xb = Loc.T("tile.xmp_q"); xc = PoeTheme.GoldSoft; break;
             }
             if (r.RamTotalMB > 0 && r.RamTotalMB < 15000) xc = PoeTheme.Crit;
-            string ramSub = r.Ram.Count > 0 ? string.Format("{0} MT/s · {1}", r.RamConfigured, Util.Plural(r.Ram.Count, "планка", "планки", "планок")) : "частота: см. Диспетчер задач";
+            string ramSub = r.Ram.Count > 0
+                ? string.Format("{0} MT/s · {1}", r.RamConfigured, Loc.Plural(r.Ram.Count, "pl.stick"))
+                : Loc.T("tile.ram_sub_none");
             tRam.SetData(Util.Bytes(r.RamTotalMB * 1048576L) + (r.RamType != "?" ? " " + r.RamType : ""), ramSub, xb, xc);
 
             var d = r.Display;
             bool notMax = d.MaxRefreshAtRes > d.Refresh + 5;
-            tMon.SetData(string.Format("{0}×{1} @ {2} Гц", d.Width, d.Height, d.Refresh),
-                notMax ? "Доступно " + d.MaxRefreshAtRes + " Гц — включите в Windows" : "Лимит FPS: " + (plan != null ? plan.FpsCap : (d.Refresh >= 100 ? d.Refresh - 3 : d.Refresh)),
-                notMax ? "▲ НЕ МАКС." : d.Refresh + " ГЦ", notMax ? PoeTheme.Warn : PoeTheme.Ok);
+            string hzCur = Loc.F("tile.hz", d.Refresh);
+            tMon.SetData(string.Format("{0}×{1} @ {2}", d.Width, d.Height, hzCur),
+                notMax ? Loc.F("tile.hz_up", d.MaxRefreshAtRes) : Loc.F("tile.fps_cap", plan != null ? plan.FpsCap : (d.Refresh >= 100 ? d.Refresh - 3 : d.Refresh)),
+                notMax ? Loc.T("tile.not_max") : hzCur.ToUpperInvariant(), notMax ? PoeTheme.Warn : PoeTheme.Ok);
 
             var gm = r.Game;
-            string gb = gm.InstallDir == null ? "НЕ НАЙДЕНА" : gm.Source.StartsWith("Steam") ? "STEAM" : "GGG";
+            string gb = gm.InstallDir == null ? Loc.T("tile.not_found") : gm.Source.StartsWith("Steam") ? "STEAM" : "GGG";
             Color gcol = gm.InstallDir == null ? PoeTheme.Warn : gm.ConfigExists ? PoeTheme.Ok : PoeTheme.Warn;
-            string gSub = (gm.DriveType != "неизвестно" ? gm.DriveType : "диск ?") + (gm.ShaderCacheBytes > 0 ? " · кэш " + Util.Bytes(gm.ShaderCacheBytes) : "");
-            tGame.SetData(gm.ConfigExists ? "Конфиг найден" : "Конфиг не найден", gSub, gb, gcol);
+            string drvLabel = gm.DriveType == "unknown" ? Loc.T("tile.drive_q")
+                            : gm.DriveType == "USB" ? Loc.T("drv.usb")
+                            : gm.DriveType;
+            string gSub = drvLabel + (gm.ShaderCacheBytes > 0 ? " · " + Loc.F("tile.cache", Util.Bytes(gm.ShaderCacheBytes)) : "");
+            tGame.SetData(gm.ConfigExists ? Loc.T("tile.cfg_ok") : Loc.T("tile.cfg_no"), gSub, gb, gcol);
 
-            tSys.SetData(r.OsName == "" ? "Windows" : r.OsName, "Питание: " + (r.PowerSchemeName == "" ? "?" : r.PowerSchemeName) + (r.OnBattery ? " · ОТ БАТАРЕИ" : ""),
-                r.IsLaptop ? "НОУТБУК" : "ПК", r.OnBattery ? PoeTheme.Crit : PoeTheme.GoldSoft);
+            tSys.SetData(r.OsName == "" ? "Windows" : r.OsName,
+                Loc.F("tile.power", r.PowerSchemeName == "" ? "?" : r.PowerSchemeName) + (r.OnBattery ? Loc.T("tile.battery") : ""),
+                r.IsLaptop ? Loc.T("tile.laptop") : Loc.T("tile.pc"), r.OnBattery ? PoeTheme.Crit : PoeTheme.GoldSoft);
         }
 
         void RenderFindings()
@@ -777,8 +1012,8 @@ namespace Poe2Optimizer
             int crit = r.Findings.Count(f => f.Level == Severity.Critical), warn = r.Findings.Count(f => f.Level == Severity.Warning), ok = r.Findings.Count(f => f.Level == Severity.Ok);
             logScan.Append(
                 crit + warn == 0
-                    ? string.Format("Критично: 0  ·  Внимание: 0  ·  OK: {0}. Серьёзных проблем не найдено.\n", ok)
-                    : string.Format("Критично: {0}  ·  Внимание: {1}  ·  OK: {2}. Красное и жёлтое стоит исправить в первую очередь.\n", crit, warn, ok),
+                    ? Loc.F("find.ok", ok)
+                    : Loc.F("find.warn", crit, warn, ok),
                 crit > 0 ? PoeTheme.Crit : warn > 0 ? PoeTheme.Warn : PoeTheme.Ok,
                 PoeTheme.FontBodyBold);
 
@@ -790,7 +1025,7 @@ namespace Poe2Optimizer
                 foreach (var f in grp.OrderByDescending(x => (int)x.Level))
                 {
                     Color c = f.Level == Severity.Critical ? PoeTheme.Crit : f.Level == Severity.Warning ? PoeTheme.Warn : f.Level == Severity.Ok ? PoeTheme.Ok : PoeTheme.TextSecondary;
-                    string mark = f.Level == Severity.Critical ? "✕ [Критично]" : f.Level == Severity.Warning ? "▲ [Внимание]" : f.Level == Severity.Ok ? "✓ [OK]" : "• [Инфо]";
+                    string mark = f.Level == Severity.Critical ? Loc.T("sev.crit") : f.Level == Severity.Warning ? Loc.T("sev.warn") : f.Level == Severity.Ok ? Loc.T("sev.ok") : Loc.T("sev.info");
                     logScan.Append(mark + "  " + f.Text + "\n", c, PoeTheme.FontBody, 8, 16);
                 }
             }
@@ -837,8 +1072,8 @@ namespace Poe2Optimizer
             }
             if (plan.Changes.Count == 0)
             {
-                int i = dgvChanges.Rows.Add(false, report.Game.ConfigExists ? "Конфиг уже оптимален" : "Конфиг не найден", "—", "—", "—",
-                    report.Game.ConfigExists ? "Для выбранного профиля изменения не требуются." : "Запустите игру один раз, выйдите и нажмите «Сканировать заново».");
+                int i = dgvChanges.Rows.Add(false, report.Game.ConfigExists ? Loc.T("chg.opt") : Loc.T("chg.no_cfg"), "—", "—", "—",
+                    report.Game.ConfigExists ? Loc.T("chg.opt_desc") : Loc.T("chg.no_cfg_desc"));
                 dgvChanges.Rows[i].ReadOnly = true;
                 dgvChanges.Rows[i].DefaultCellStyle.ForeColor = PoeTheme.TextMuted;
             }
@@ -849,7 +1084,7 @@ namespace Poe2Optimizer
             dgvTweaks.Rows.Clear();
             foreach (var t in tweaks)
             {
-                string st = !t.Available ? t.UnavailableReason : !t.Reversible ? "Без отката" : t.RequiresAdmin ? "Админ · готово" : "Готово";
+                string st = !t.Available ? t.UnavailableReason : !t.Reversible ? Loc.T("tw.no_undo") : t.RequiresAdmin ? Loc.T("tw.admin_ready") : Loc.T("tw.ready");
                 int i = dgvTweaks.Rows.Add(t.Available && t.Recommended, t.Title, st);
                 var row = dgvTweaks.Rows[i];
                 row.Tag = t;
@@ -879,7 +1114,7 @@ namespace Poe2Optimizer
             foreach (var s in plan.Sheet)
             {
                 Color c = s.WillChange ? PoeTheme.Ok : s.AlreadyOk ? PoeTheme.TextMuted : PoeTheme.Warn;
-                string st = s.WillChange ? "→ изменит программа" : s.AlreadyOk ? "✓ уже оптимально" : "▲ вручную: " + s.Note;
+                string st = s.WillChange ? Loc.T("sh.will") : s.AlreadyOk ? Loc.T("sh.ok") : Loc.F("sh.manual", s.Note);
                 logSheet.Append(s.Title + ":  ", PoeTheme.TextPrimary, PoeTheme.FontSheetBold);
                 logSheet.Append(s.Value, PoeTheme.Gold, PoeTheme.FontSheetBold);
                 if (!string.IsNullOrEmpty(s.Impact)) logSheet.Append("   [" + s.Impact + "]", s.Impact.Contains("↑") ? PoeTheme.Warn : PoeTheme.GoldMuted, PoeTheme.FontBadge);
@@ -898,8 +1133,11 @@ namespace Poe2Optimizer
             if (plan == null || tweaks == null) return;
             int nCfg = plan.Changes.Count(x => x.Enabled), nTw = tweaks.Count(t => t.Available && t.Recommended);
             nav.SetBadge(1, (nCfg + nTw).ToString());
-            lblStatus.Text = string.Format("План ({0}): {1}, {2}  ·  Лимит FPS: {3}",
-                GameOptimizer.ProfileRu(opts.Profile), Util.Plural(nCfg, "изменение конфига", "изменения конфига", "изменений конфига"), Util.Plural(nTw, "системный твик", "системных твика", "системных твиков"), plan.FpsCap);
+            lblStatus.Text = Loc.F("st.plan",
+                GameOptimizer.ProfileRu(opts.Profile),
+                Loc.Plural(nCfg, "pl.cfg"),
+                Loc.Plural(nTw, "pl.tw"),
+                plan.FpsCap);
         }
 
         void ShowTweakDesc()
@@ -917,22 +1155,22 @@ namespace Poe2Optimizer
         {
             if (report == null || plan == null) return;
             if (screenshotDir != null) return;
-            if (GameLocator.IsGameRunning()) { MessageBox.Show(this, "Закройте Path of Exile 2 перед применением настроек.", "Игра запущена", MessageBoxButtons.OK, MessageBoxIcon.Warning); return; }
+            if (GameLocator.IsGameRunning()) { MessageBox.Show(this, Loc.T("dlg.close_before_apply"), Loc.T("dlg.running_title"), MessageBoxButtons.OK, MessageBoxIcon.Warning); return; }
             int nCfg = plan.Changes.Count(c => c.Enabled), nTw = tweaks.Count(t => t.Available && t.Recommended);
-            if (nCfg + nTw == 0) { MessageBox.Show(this, "Нечего применять: всё уже оптимально или ничего не выбрано.", "POE2 Optimizer"); return; }
-            if (MessageBox.Show(this, string.Format("Профиль: {0}\nБудет затронуто: {1} игры и {2} Windows.\n\nПеред изменениями создаётся бэкап с файлом RESTORE.cmd для полного отката.\n\nПродолжить?",
+            if (nCfg + nTw == 0) { MessageBox.Show(this, Loc.T("dlg.nothing"), "POE2 Optimizer"); return; }
+            if (MessageBox.Show(this, Loc.F("dlg.apply_confirm",
                 GameOptimizer.ProfileRu(opts.Profile),
-                Util.Plural(nCfg, "настройка", "настройки", "настроек"),
-                Util.Plural(nTw, "настройка", "настройки", "настроек")),
-                "Применить оптимизацию", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
+                Loc.Plural(nCfg, "pl.set"),
+                Loc.Plural(nTw, "pl.set")),
+                Loc.T("dlg.apply_title"), MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
 
-            Busy(true, "Применение…");
+            Busy(true, Loc.T("st.applying"));
             var res = await Task.Run(() => Engine.Apply(report, plan, tweaks, opts));
-            Busy(false, res.Ok ? "Оптимизация применена. Бэкап: " + res.BackupDir : "Применено с ошибками — смотрите отчёт.");
-            string msg = (res.Ok ? "Готово!\n\n" : "Выполнено частично.\n\n") +
+            Busy(false, res.Ok ? Loc.F("st.apply_ok", res.BackupDir) : Loc.T("st.apply_err"));
+            string msg = (res.Ok ? Loc.T("dlg.done") : Loc.T("dlg.partial")) +
                          string.Join("\n", res.Done.Take(25).Select(d => "✓ " + d)) +
-                         (res.Errors.Count > 0 ? "\n\nОшибки:\n" + string.Join("\n", res.Errors.Select(e => "✕ " + e)) : "") +
-                         "\n\nОткат: " + (res.BackupDir ?? "-") + "\\RESTORE.cmd\n\nОткрыть отчёт?";
+                         (res.Errors.Count > 0 ? Loc.T("dlg.errors") + string.Join("\n", res.Errors.Select(e => "✕ " + e)) : "") +
+                         Loc.F("dlg.rollback", res.BackupDir ?? "-");
             if (MessageBox.Show(this, msg, "POE2 Optimizer", MessageBoxButtons.YesNo, res.Ok ? MessageBoxIcon.Information : MessageBoxIcon.Warning) == DialogResult.Yes && res.ReportPath != null)
                 try { Process.Start("notepad.exe", "\"" + res.ReportPath + "\""); } catch { }
             await DoScan();
@@ -946,12 +1184,12 @@ namespace Poe2Optimizer
         async Task DoThrottle()
         {
             if (report == null || monitoring) return;
-            if (MessageBox.Show(this, "60 секунд процессор будет загружен на 100%. Закройте игру и тяжёлые программы. Начать?", "Тест троттлинга", MessageBoxButtons.YesNo) != DialogResult.Yes) return;
+            if (MessageBox.Show(this, Loc.T("dlg.thr_confirm"), Loc.T("dlg.thr_title"), MessageBoxButtons.YesNo) != DialogResult.Yes) return;
             testing = true; bool cancel = false;
-            Busy(true, "Тест троттлинга CPU…");
+            Busy(true, Loc.T("st.thr_run"));
             btnThrottle.Enabled = false;
             logMon.Clear();
-            logMon.Append("ТЕСТ ТРОТТЛИНГА CPU\n", PoeTheme.Gold, PoeTheme.FontSection);
+            logMon.Append(Loc.T("mon.thr_hdr"), PoeTheme.Gold, PoeTheme.FontSection);
             FormClosingEventHandler h = (s, e) => cancel = true;
             FormClosing += h;
             await Task.Run(() => ThrottleTest.Run(report, 60, smp => { try { BeginInvoke(new Action(() => { logMon.Append(smp.Line() + "\n", PoeTheme.TextPrimary, PoeTheme.FontMonoSmall); logMon.ScrollToBottom(); })); } catch { } }, () => cancel));
@@ -962,7 +1200,7 @@ namespace Poe2Optimizer
             logMon.Append("\n" + report.ThrottleSummary + "\n", vc, PoeTheme.FontMonoSmall);
             logMon.ScrollToBottom();
             if (report.CpuThrottleDetected) cbAnti.Checked = true;
-            Busy(false, "Тест завершён.");
+            Busy(false, Loc.T("st.thr_done"));
             btnThrottle.Enabled = true;
         }
 
@@ -975,10 +1213,10 @@ namespace Poe2Optimizer
                 btnSaveBase.Enabled = false;
                 monSamples.Clear();
                 logMon.Clear();
-                logMon.Append("МОНИТОРИНГ ИГРЫ — запустите PoE 2 и играйте. Замер каждые 2 с.\n", PoeTheme.Gold, PoeTheme.FontSection);
-                btnMonitor.Text = "Стоп и анализ";
+                logMon.Append(Loc.T("mon.live_hdr"), PoeTheme.Gold, PoeTheme.FontSection);
+                btnMonitor.Text = Loc.T("btn.mon_stop");
                 btnMonitor.ButtonStyle = PoeButtonStyle.Danger;
-                Busy(false, "Мониторинг идёт…");
+                Busy(false, Loc.T("st.mon_run"));
                 Task.Run(() =>
                 {
                     var sw = Stopwatch.StartNew();
@@ -994,7 +1232,7 @@ namespace Poe2Optimizer
             else
             {
                 monitoring = false;
-                btnMonitor.Text = "Старт мониторинга игры";
+                btnMonitor.Text = Loc.T("btn.mon_start");
                 btnMonitor.ButtonStyle = PoeButtonStyle.Standard;
                 List<Sample> copy; lock (monSamples) copy = monSamples.ToList();
                 string verdict = GameMonitor.Analyze(report, copy);
@@ -1006,7 +1244,8 @@ namespace Poe2Optimizer
 
                 Color vc = report.LastBottleneck == Bottleneck.Balanced ? PoeTheme.Ok : report.LastBottleneck == Bottleneck.Unknown ? PoeTheme.Warn : PoeTheme.Crit;
                 logVerdict.Clear();
-                logVerdict.Append(verdict.Split(new[] { "ВЕРДИКТ:" }, StringSplitOptions.None).Last().Trim() + "\n", vc, PoeTheme.FontBody);
+                string mark = Loc.T("mon.verdict_mark");
+                logVerdict.Append(verdict.Split(new[] { mark }, StringSplitOptions.None).Last().Trim() + "\n", vc, PoeTheme.FontBody);
                 if (!string.IsNullOrEmpty(cmp))
                 {
                     logVerdict.Append("\n", PoeTheme.TextPrimary, PoeTheme.FontSmall);
@@ -1014,7 +1253,7 @@ namespace Poe2Optimizer
                 }
                 btnSaveBase.Enabled = report.LastSnapshot != null;
                 if (report.LastBottleneck == Bottleneck.Thermal) cbAnti.Checked = true;
-                Busy(false, "Мониторинг завершён. Узкое место: " + GameOptimizer.BottleneckRu(report.LastBottleneck) + ".");
+                Busy(false, Loc.F("st.mon_done", GameOptimizer.BottleneckRu(report.LastBottleneck)));
                 logMon.ScrollToBottom();
             }
         }
@@ -1027,7 +1266,7 @@ namespace Poe2Optimizer
             {
                 string n = Path.GetFileName(d);
                 bool orig = n.StartsWith("_ORIGINAL");
-                string name = orig ? "★  Заводские настройки" : FormatStamp(n);
+                string name = orig ? Loc.T("bak.orig") : FormatStamp(n);
                 string desc = Engine.SummarizeBackup(d, orig);
                 int i = dgvBackups.Rows.Add(name, desc, d);
                 dgvBackups.Rows[i].Tag = d;
@@ -1039,7 +1278,7 @@ namespace Poe2Optimizer
             }
             if (dgvBackups.Rows.Count == 0)
             {
-                int i = dgvBackups.Rows.Add("Бэкапов пока нет", "Создаются автоматически при применении оптимизации", BackupSession.BackupsRoot);
+                int i = dgvBackups.Rows.Add(Loc.T("bak.none"), Loc.T("bak.none_desc"), BackupSession.BackupsRoot);
                 dgvBackups.Rows[i].DefaultCellStyle.ForeColor = PoeTheme.TextMuted;
             }
             dgvBackups.ClearSelection();
@@ -1063,54 +1302,58 @@ namespace Poe2Optimizer
         void DoRestore()
         {
             var d = SelectedBackup();
-            if (d == null) { MessageBox.Show(this, "Выберите точку восстановления в списке.", "Откат"); return; }
-            if (GameLocator.IsGameRunning()) { MessageBox.Show(this, "Сначала закройте Path of Exile 2.", "Откат"); return; }
-            if (MessageBox.Show(this, "Откатить изменения из бэкапа:\n" + d + "\n\nОткроется окно восстановления.", "Откат", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
+            string ttl = Loc.T("dlg.rst_title");
+            if (d == null) { MessageBox.Show(this, Loc.T("dlg.rst_pick"), ttl); return; }
+            if (GameLocator.IsGameRunning()) { MessageBox.Show(this, Loc.T("dlg.close_game"), ttl); return; }
+            if (MessageBox.Show(this, Loc.F("dlg.rst_confirm", d), ttl, MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
             string err;
-            if (!Engine.RunRestore(d, out err)) MessageBox.Show(this, "Ошибка: " + err, "Откат", MessageBoxButtons.OK, MessageBoxIcon.Error);
-            else lblStatus.Text = "Запущено восстановление. После завершения нажмите «Сканировать заново».";
+            if (!Engine.RunRestore(d, out err)) MessageBox.Show(this, Loc.F("err.prefix", err), ttl, MessageBoxButtons.OK, MessageBoxIcon.Error);
+            else lblStatus.Text = Loc.T("st.rst_run");
         }
 
         void DoResetGame()
         {
             if (report == null) return;
-            if (MessageBox.Show(this, "Сбросить настройки игры к заводским?\nТекущий конфиг будет сохранён в бэкап, игра создаст новый с настройками по умолчанию.", "Сброс", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes) return;
-            try { string dir = Engine.ResetGameConfig(report); MessageBox.Show(this, "Готово. Бэкап старого конфига:\n" + dir, "Сброс"); RefreshBackups(); UpdateDriftBanner(); }
-            catch (Exception ex) { MessageBox.Show(this, ex.Message, "Сброс", MessageBoxButtons.OK, MessageBoxIcon.Warning); }
+            string ttl = Loc.T("dlg.reset_title");
+            if (MessageBox.Show(this, Loc.T("dlg.reset_confirm"), ttl, MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes) return;
+            try { string dir = Engine.ResetGameConfig(report); MessageBox.Show(this, Loc.F("dlg.reset_done", dir), ttl); RefreshBackups(); UpdateDriftBanner(); }
+            catch (Exception ex) { MessageBox.Show(this, ex.Message, ttl, MessageBoxButtons.OK, MessageBoxIcon.Warning); }
         }
 
         void SaveReport()
         {
             if (report == null) return;
-            using (var d = new SaveFileDialog { Filter = "Текст|*.txt", FileName = "POE2_Optimizer_отчёт_" + DateTime.Now.ToString("yyyy-MM-dd") + ".txt" })
+            using (var d = new SaveFileDialog { Filter = Loc.T("dlg.rep_filter"), FileName = Loc.F("dlg.rep_file", DateTime.Now.ToString("yyyy-MM-dd")) })
             {
                 if (d.ShowDialog(this) != DialogResult.OK) return;
                 File.WriteAllText(d.FileName, Report.Build(report, plan, tweaks, null), new System.Text.UTF8Encoding(true));
-                lblStatus.Text = "Отчёт сохранён: " + d.FileName;
+                lblStatus.Text = Loc.F("st.rep_saved", d.FileName);
             }
         }
 
-        // ============================== Скриншоты и аудит вёрстки ==============================
+        // ============================== Screenshots & layout audit ==============================
         [DllImport("user32.dll")]
         static extern bool PrintWindow(IntPtr hwnd, IntPtr hdc, uint flags);
 
-        void Snap(string file)
+        void SnapControl(Control ctl, string file)
         {
             Application.DoEvents();
             System.Threading.Thread.Sleep(140);
             Application.DoEvents();
-            using (var bmp = new Bitmap(Width, Height))
+            using (var bmp = new Bitmap(ctl.Width, ctl.Height))
             {
                 using (var g = Graphics.FromImage(bmp))
                 {
                     IntPtr hdc = g.GetHdc();
                     bool ok = false;
-                    try { ok = PrintWindow(Handle, hdc, 2); } finally { g.ReleaseHdc(hdc); }
-                    if (!ok) DrawToBitmap(bmp, new Rectangle(0, 0, Width, Height));
+                    try { ok = PrintWindow(ctl.Handle, hdc, 2); } finally { g.ReleaseHdc(hdc); }
+                    if (!ok) ctl.DrawToBitmap(bmp, new Rectangle(0, 0, ctl.Width, ctl.Height));
                 }
                 bmp.Save(Path.Combine(screenshotDir, file), ImageFormat.Png);
             }
         }
+
+        void Snap(string file) { SnapControl(this, file); }
 
         void AuditLayout(string tag, List<string> log)
         {
@@ -1134,7 +1377,7 @@ namespace Poe2Optimizer
                             issues++;
                         }
                     }
-                    if (c is PoeButton || c is PoeRadioButton || c is PoeCheckBox || c is PoePillBadge)
+                    if (c is PoeButton || c is PoeRadioButton || c is PoeCheckBox || c is PoePillBadge || c is PoeLangButton)
                     {
                         var pref = c is PoePillBadge ? c.Size : c.GetPreferredSize(new Size(int.MaxValue, int.MaxValue));
                         if (c.Width + 1 < pref.Width || c.Height + 1 < pref.Height)
@@ -1189,6 +1432,13 @@ namespace Poe2Optimizer
                     Snap("tab" + (i + 1) + ".png");
                     AuditLayout("tab" + (i + 1), log);
                 }
+                using (var dlg = new AutoCacheDialog(autoCache, report))
+                {
+                    dlg.StartPosition = FormStartPosition.CenterScreen;
+                    dlg.Show(this);
+                    SnapControl(dlg, "autocache_dlg.png");
+                    dlg.Close();
+                }
                 rbWeak.Checked = true;
                 nav.SelectedIndex = 1;
                 optToolbar.ReflowHeight();
@@ -1220,7 +1470,13 @@ namespace Poe2Optimizer
             Close();
         }
 
-        protected override void OnFormClosing(FormClosingEventArgs e) { monitoring = false; base.OnFormClosing(e); }
+        protected override void OnFormClosing(FormClosingEventArgs e)
+        {
+            monitoring = false;
+            Loc.Changed -= OnLanguageChanged;
+            if (gameWatchTimer != null) { gameWatchTimer.Stop(); gameWatchTimer.Dispose(); }
+            base.OnFormClosing(e);
+        }
     }
 
     static class ControlExt

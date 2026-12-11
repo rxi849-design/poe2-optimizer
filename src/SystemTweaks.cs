@@ -64,15 +64,15 @@ namespace Poe2Optimizer
             var names = GameLocator.ExeNames(r);
             bool anti = o.AntiThrottle || r.CpuThrottleDetected || r.LastBottleneck == Bottleneck.Thermal;
 
-            // 1. Высокопроизводительный GPU
+            // 1. High-performance GPU
             var t1 = new Tweak
             {
                 Id = "gpu_pref",
-                Title = "Игре — высокопроизводительная видеокарта",
-                Description = "Прописывает PoE 2 в «Настройки графики» Windows как приложение для мощного GPU. Критично для ноутбуков с двумя видеокартами, на ПК — просто гарантия.",
+                Title = Loc.T("tw.gpu.t"),
+                Description = Loc.T("tw.gpu.d"),
                 Recommended = true
             };
-            if (exes.Count == 0) { t1.Available = false; t1.UnavailableReason = "папка игры не найдена"; }
+            if (exes.Count == 0) { t1.Available = false; t1.UnavailableReason = Loc.T("tw.no_game"); }
             t1.Apply = s =>
             {
                 foreach (var exe in exes)
@@ -84,8 +84,8 @@ namespace Poe2Optimizer
             list.Add(new Tweak
             {
                 Id = "game_mode",
-                Title = "Включить игровой режим Windows",
-                Description = r.GameModeOn ? "Уже включён (будет просто подтверждён)." : "Сейчас выключен. Игровой режим отдаёт приоритет игре и не даёт Windows Update мешать во время игры.",
+                Title = Loc.T("tw.gm.t"),
+                Description = r.GameModeOn ? Loc.T("tw.gm.d_on") : Loc.T("tw.gm.d_off"),
                 Recommended = !r.GameModeOn,
                 Apply = s =>
                 {
@@ -98,8 +98,8 @@ namespace Poe2Optimizer
             list.Add(new Tweak
             {
                 Id = "game_dvr",
-                Title = "Отключить фоновую запись Xbox Game Bar",
-                Description = r.GameDvrBackgroundOn ? "Сейчас включена: постоянно пишет видео и нагружает GPU. Сам Game Bar (и распознавание игр для X3D) остаётся." : "Уже выключена.",
+                Title = Loc.T("tw.dvr.t"),
+                Description = r.GameDvrBackgroundOn ? Loc.T("tw.dvr.d_on") : Loc.T("tw.dvr.d_off"),
                 Recommended = r.GameDvrBackgroundOn,
                 Apply = s =>
                 {
@@ -108,30 +108,30 @@ namespace Poe2Optimizer
                 }
             });
 
-            // 4. Схема питания
-            var t4 = new Tweak { Id = "power", Title = "Схема питания под игру" };
+            // 4. Power plan
+            var t4 = new Tweak { Id = "power", Title = Loc.T("tw.pwr.t") };
             bool curHigh = PowerUtil.IsHighPerf(r.PowerSchemeGuid, r.PowerSchemeName);
             if (r.CpuDualCcdX3D)
             {
-                t4.Title = "Схема питания: «Сбалансированная» (для X3D)";
-                t4.Description = curHigh ? "Сейчас высокая производительность — для двухчиплетного X3D это мешает драйверу парковать ядра без V-Cache. Переключаем на «Сбалансированную»." : "Уже «Сбалансированная» — оптимально для вашего X3D.";
+                t4.Title = Loc.T("tw.pwr_x3d.t");
+                t4.Description = curHigh ? Loc.T("tw.pwr_x3d.d_h") : Loc.T("tw.pwr_x3d.d_ok");
                 t4.Recommended = curHigh;
                 t4.Available = curHigh;
-                if (!curHigh) t4.UnavailableReason = "уже оптимально";
+                if (!curHigh) t4.UnavailableReason = Loc.T("tw.already_opt");
                 t4.Apply = s => s.SetActiveScheme(r.PowerSchemeGuid, PowerUtil.Balanced);
             }
             else if (r.IsLaptop)
             {
-                t4.Description = "Ноутбук: схему питания не трогаем — производительность задаёт фирменная утилита (Armoury Crate, Vantage, Omen Hub и т.п.). Выберите в ней «Производительность» и играйте от сети.";
-                t4.Available = false; t4.UnavailableReason = "ноутбук";
+                t4.Description = Loc.T("tw.pwr_lap.d");
+                t4.Available = false; t4.UnavailableReason = Loc.T("tw.laptop");
             }
             else
             {
-                t4.Title = "Схема питания: «Высокая производительность»";
-                t4.Description = curHigh ? "Уже активна схема высокой производительности." : "Процессор не будет сбрасывать частоты в моменты, когда PoE 2 подгружает зону или считает толпу монстров. Нагрев не растёт: лимиты мощности и температуры CPU не меняются.";
+                t4.Title = Loc.T("tw.pwr_hi.t");
+                t4.Description = curHigh ? Loc.T("tw.pwr_hi.d_on") : Loc.T("tw.pwr_hi.d_off");
                 t4.Recommended = !curHigh;
                 t4.Available = !curHigh;
-                if (curHigh) t4.UnavailableReason = "уже активна (" + r.PowerSchemeName + ")";
+                if (curHigh) t4.UnavailableReason = Loc.F("tw.already_act", r.PowerSchemeName);
                 t4.Apply = s =>
                 {
                     var schemes = PowerUtil.ListSchemes();
@@ -145,7 +145,7 @@ namespace Poe2Optimizer
                     {
                         string outp = Util.Run("powercfg", "/duplicatescheme " + PowerUtil.HighPerf);
                         var m = Regex.Match(outp, "([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})");
-                        if (!m.Success) throw new Exception("Схема «Высокая производительность» недоступна на этой системе (Modern Standby). Пропущено.");
+                        if (!m.Success) throw new Exception(Loc.T("tw.pwr_unavail"));
                         target = m.Groups[1].Value.ToLowerInvariant();
                         Util.Run("powercfg", "/changename " + target + " \"" + PowerUtil.OurName + "\"");
                         s.CreatedSchemes.Add(target);
@@ -155,12 +155,12 @@ namespace Poe2Optimizer
             }
             list.Add(t4);
 
-            // 5. Анти-троттлинг: эффективный Turbo Boost
+            // 5. Anti-throttle Turbo Boost
             list.Add(new Tweak
             {
                 Id = "boost",
-                Title = "Анти-троттлинг: «эффективный» режим Turbo Boost",
-                Description = "Процессор разгоняется менее агрессивно: заметно холоднее, частоты не «пилят» из-за перегрева. Максимальная частота сохраняется, когда реально нужна. Рекомендуется для ноутбуков и при обнаруженном троттлинге.",
+                Title = Loc.T("tw.boost.t"),
+                Description = Loc.T("tw.boost.d"),
                 RequiresAdmin = true,
                 Recommended = anti,
                 Apply = s =>
@@ -168,17 +168,17 @@ namespace Poe2Optimizer
                     string scheme = null;
                     var m = Regex.Match(Util.Run("powercfg", "/getactivescheme"), "([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})");
                     if (m.Success) scheme = m.Groups[1].Value.ToLowerInvariant();
-                    if (scheme == null) throw new Exception("Не удалось определить активную схему питания.");
+                    if (scheme == null) throw new Exception(Loc.T("tw.pwr_no_act"));
                     s.SetBoost(scheme, 3);
                 }
             });
 
-            // 6. Приоритет процесса
+            // 6. Process priority
             list.Add(new Tweak
             {
                 Id = "priority",
-                Title = "Приоритет игры «Выше среднего» (постоянно)",
-                Description = "Windows будет запускать PoE 2 с повышенным приоритетом CPU (через стандартный механизм IFEO PerfOptions). Помогает, когда в фоне браузер, Discord, стрим. «Высокий»/«Реального времени» намеренно не ставится: это может вредить системе.",
+                Title = Loc.T("tw.prio.t"),
+                Description = Loc.T("tw.prio.d"),
                 RequiresAdmin = true,
                 Recommended = r.CpuTier <= 3,
                 Apply = s =>
@@ -188,17 +188,17 @@ namespace Poe2Optimizer
                 }
             });
 
-            // 7. Оптимизация оконных игр (Win11, DX11)
+            // 7. Windowed games optimizations (Win11, DX11)
             bool dx11 = plan != null && plan.Renderer == "DirectX11";
             var t7 = new Tweak
             {
                 Id = "swap_effect",
-                Title = "Оптимизация оконных игр (Windows 11)",
-                Description = "Включает flip-model для оконного/безрамочного режима DX11: ниже задержка и работает VRR. Для DX12/Vulkan не нужно.",
+                Title = Loc.T("tw.swap.t"),
+                Description = Loc.T("tw.swap.d"),
                 Recommended = dx11,
                 Available = r.IsWin11
             };
-            if (!r.IsWin11) t7.UnavailableReason = "только Windows 11";
+            if (!r.IsWin11) t7.UnavailableReason = Loc.T("tw.win11_only");
             t7.Apply = s =>
             {
                 string cur = Util.RegRead(RegistryHive.CurrentUser, @"Software\Microsoft\DirectX\UserGpuPreferences", "DirectXUserGlobalSettings") as string ?? "";
@@ -209,57 +209,57 @@ namespace Poe2Optimizer
             };
             list.Add(t7);
 
-            // 8. Очистка кэша шейдеров PoE 2 (очищаем только содержимое, папки сохраняем)
+            // 8. Clear PoE 2 shader cache
             var dirs = r.Game.ShaderCacheDirs.ToList();
             list.Add(new Tweak
             {
                 Id = "shader_cache",
-                Title = "Очистить кэш шейдеров PoE 2 (" + Util.Bytes(r.Game.ShaderCacheBytes) + ")",
-                Description = "Только после патча или при вылетах и статтерах на загрузках. Удаляет файлы внутри папок ShaderCache*, сохраняя сами каталоги. Кэш пересоздастся сам, но первые 1–2 карты возможны подлагивания.",
+                Title = Loc.F("tw.shd.t", Util.Bytes(r.Game.ShaderCacheBytes)),
+                Description = Loc.T("tw.shd.d"),
                 Recommended = false,
                 Reversible = false,
                 Available = dirs.Count > 0 && r.Game.ShaderCacheBytes > 0,
-                UnavailableReason = dirs.Count == 0 ? "кэш не найден" : "кэш уже пуст",
+                UnavailableReason = dirs.Count == 0 ? Loc.T("tw.cache_404") : Loc.T("tw.cache_empty"),
                 Apply = s =>
                 {
                     foreach (var d in dirs)
                     {
                         long freed; int failed;
                         int removed = Util.ClearDirContents(d, out freed, out failed);
-                        s.Log.Add(string.Format("Очищен кэш шейдеров {0}: удалено {1} ({2}){3}",
-                            Path.GetFileName(d), Util.Plural(removed, "файл", "файла", "файлов"), Util.Bytes(freed),
-                            failed > 0 ? ", пропущено " + Util.Plural(failed, "занятый файл", "занятых файла", "занятых файлов") : ""));
+                        s.Log.Add(Loc.F("tw.shd.log",
+                            Path.GetFileName(d), Loc.Plural(removed, "pl.file"), Util.Bytes(freed),
+                            failed > 0 ? Loc.F("tw.shd.skip", Loc.Plural(failed, "pl.busy")) : ""));
                     }
                 }
             });
 
-            // 9. Необязательная очистка кэша шейдеров NVIDIA DXCache
+            // 9. Clear NVIDIA DXCache
             if (!string.IsNullOrEmpty(r.Game.NvidiaCacheDir))
             {
                 string nvDir = r.Game.NvidiaCacheDir;
                 list.Add(new Tweak
                 {
                     Id = "nvidia_dxcache",
-                    Title = "Очистить кэш шейдеров NVIDIA DXCache (" + Util.Bytes(r.Game.NvidiaCacheBytes) + ")",
-                    Description = "Общий кэш драйвера NVIDIA (%LocalAppData%\\NVIDIA\\DXCache). Занятые системой файлы безопасно пропускаются. Используйте только при сильных статтерах после обновления драйвера или патча игры.",
+                    Title = Loc.F("tw.nv.t", Util.Bytes(r.Game.NvidiaCacheBytes)),
+                    Description = Loc.T("tw.nv.d"),
                     Recommended = false,
                     Reversible = false,
                     Available = r.Game.NvidiaCacheBytes > 0,
-                    UnavailableReason = "кэш уже пуст",
+                    UnavailableReason = Loc.T("tw.cache_empty"),
                     Apply = s =>
                     {
                         long freed; int failed;
                         int removed = Util.ClearDirContents(nvDir, out freed, out failed);
-                        s.Log.Add(string.Format("Очищен кэш NVIDIA DXCache: удалено {0} ({1}){2}",
-                            Util.Plural(removed, "файл", "файла", "файлов"), Util.Bytes(freed),
-                            failed > 0 ? ", пропущено " + Util.Plural(failed, "занятый файл", "занятых файла", "занятых файлов") : ""));
+                        s.Log.Add(Loc.F("tw.nv.log",
+                            Loc.Plural(removed, "pl.file"), Util.Bytes(freed),
+                            failed > 0 ? Loc.F("tw.shd.skip", Loc.Plural(failed, "pl.busy")) : ""));
                     }
                 });
             }
 
             if (!r.IsAdmin)
                 foreach (var t in list)
-                    if (t.RequiresAdmin && t.Available) { t.Available = false; t.UnavailableReason = "нужны права администратора"; }
+                    if (t.RequiresAdmin && t.Available) { t.Available = false; t.UnavailableReason = Loc.T("tw.need_admin"); }
             return list;
         }
     }

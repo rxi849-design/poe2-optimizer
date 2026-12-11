@@ -61,7 +61,7 @@ namespace Poe2Optimizer
         public long NvidiaCacheBytes;
         public bool IsRunning;
         public string DriveLetter;
-        public string DriveType = "неизвестно";
+        public string DriveType = "unknown";
         public long DriveFreeBytes = -1;
         public bool DocumentsOnOneDrive;
     }

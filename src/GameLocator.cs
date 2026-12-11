@@ -108,15 +108,44 @@ namespace Poe2Optimizer
             catch { }
             g.ConfigExists = File.Exists(g.ConfigPath);
 
-            // Кэш шейдеров PoE 2 (включая ShaderCacheD3D12 / ShaderCacheVulkan)
-            var seenCacheDirs = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            foreach (var baseDir in new[] { Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData) })
+            // Кэш шейдеров PoE 2 (Shaders / Pipelines LMDB в новых версиях + legacy ShaderCache* / CachedHLSLShaders*)
+            var cacheRoots = new List<string>
             {
-                string p = Path.Combine(baseDir, "Path of Exile 2");
+                Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Path of Exile 2"),
+                Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Path of Exile 2")
+            };
+            if (g.ConfigExists)
+            {
+                try
+                {
+                    var ini = IniFile.Load(g.ConfigPath);
+                    string cSec, cKey, cVal;
+                    if (ini.Find(new[] { "cache_directory" }, out cSec, out cKey, out cVal) && !string.IsNullOrWhiteSpace(cVal))
+                    {
+                        string customDir = cVal.Trim().Trim('"');
+                        if (Directory.Exists(customDir)) cacheRoots.Add(customDir);
+                    }
+                }
+                catch { }
+            }
+            var seenCacheDirs = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            string[] exactCacheNames = { "Shaders", "Pipelines" };
+            string[] globCacheNames = { "ShaderCache*", "CachedHLSLShaders*" };
+            foreach (var p in cacheRoots.Distinct(StringComparer.OrdinalIgnoreCase))
+            {
                 try
                 {
                     if (!Directory.Exists(p)) continue;
-                    foreach (var d in Directory.GetDirectories(p, "ShaderCache*"))
+                    var found = new List<string>();
+                    foreach (var name in exactCacheNames)
+                    {
+                        string full = Path.Combine(p, name);
+                        if (Directory.Exists(full)) found.Add(full);
+                    }
+                    foreach (var pat in globCacheNames)
+                        found.AddRange(Directory.GetDirectories(p, pat));
+
+                    foreach (var d in found)
                     {
                         if (!seenCacheDirs.Add(d)) continue;
                         long sz = Util.DirSize(d);
@@ -208,7 +237,7 @@ namespace Poe2Optimizer
                     char c = Convert.ToChar(dl);
                     if (char.ToUpperInvariant(c) == letter) { disk = Convert.ToUInt32(Util.Obj(p, "DiskNumber")); break; }
                 }
-                if (disk == uint.MaxValue) return "неизвестно";
+                if (disk == uint.MaxValue) return "unknown";
                 foreach (var d in Util.Wmi("root\\Microsoft\\Windows\\Storage", "SELECT DeviceId, MediaType, BusType FROM MSFT_PhysicalDisk"))
                 {
                     if (Util.S(d, "DeviceId") != disk.ToString()) continue;
@@ -216,11 +245,11 @@ namespace Poe2Optimizer
                     if (bus == 17) return "NVMe SSD";
                     if (media == 4) return bus == 7 ? "USB SSD" : "SATA SSD";
                     if (media == 3) return bus == 7 ? "USB HDD" : "HDD";
-                    return bus == 7 ? "USB-диск" : "неизвестно";
+                    return bus == 7 ? "USB" : "unknown";
                 }
             }
             catch { }
-            return "неизвестно";
+            return "unknown";
         }
     }
 }

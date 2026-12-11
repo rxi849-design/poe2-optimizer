@@ -110,7 +110,7 @@ namespace Poe2Optimizer
             using (var b = RegistryKey.OpenBaseKey(hive, RegistryView.Registry64))
             using (var k = b.CreateSubKey(path))
             {
-                if (k == null) throw new Exception("Не удалось открыть ключ " + path);
+                if (k == null) throw new Exception(Loc.F("util.reg_err", path));
                 k.SetValue(name, value, kind);
             }
         }
@@ -179,7 +179,7 @@ namespace Poe2Optimizer
         {
             if (b < 0) return "?";
             double v = b;
-            string[] u = { "Б", "КБ", "МБ", "ГБ", "ТБ" };
+            string[] u = Loc.ByteUnits();
             int i = 0;
             while (v >= 1024 && i < u.Length - 1) { v /= 1024; i++; }
             return v.ToString(i == 0 ? "0" : "0.#", CultureInfo.InvariantCulture) + " " + u[i];

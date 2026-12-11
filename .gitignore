@@ -1,0 +1,19 @@
+# Build artifacts
+dist/
+*.exe
+*.pdb
+
+# IDE / editor files
+.vs/
+.vscode/
+*.user
+*.suo
+
+# OS files
+Thumbs.db
+desktop.ini
+.DS_Store
+
+# Local reports / temp
+rep.txt
+*.log

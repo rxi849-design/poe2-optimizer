@@ -19,13 +19,19 @@ namespace Poe2Optimizer
             int li = Array.IndexOf(args, "--lang");
             if (li >= 0 && li + 1 < args.Length) langOverride = args[li + 1];
             Loc.Init(langOverride);
-            if (args.Length >= 2 && args[0] == "--report")
+            string themeOverride = null;
+            int ti = Array.IndexOf(args, "--theme");
+            if (ti >= 0 && ti + 1 < args.Length) themeOverride = args[ti + 1];
+            PoeTheme.LoadSaved(themeOverride);
+            int repIdx = Array.IndexOf(args, "--report");
+            if (repIdx >= 0 && repIdx + 1 < args.Length)
             {
+                string repOut = args[repIdx + 1];
                 try
                 {
                     var r = Scanner.Scan(null);
                     int ci = Array.IndexOf(args, "--config");
-                    if (ci > 0 && ci + 1 < args.Length)
+                    if (ci >= 0 && ci + 1 < args.Length)
                     {
                         r.Game.ConfigPath = args[ci + 1];
                         r.Game.ConfigExists = File.Exists(args[ci + 1]);
@@ -33,19 +39,20 @@ namespace Poe2Optimizer
                         Advisor.Analyze(r);
                     }
                     var o = new PlanOptions { AntiThrottle = r.IsLaptop };
-                    if (Array.IndexOf(args, "--balanced") > 0) o.Profile = Profile.Balanced;
+                    if (Array.IndexOf(args, "--balanced") >= 0) o.Profile = Profile.Balanced;
                     var plan = GameOptimizer.BuildPlan(r, o);
                     var tw = SystemTweaks.Build(r, o, plan);
-                    File.WriteAllText(args[1], Report.Build(r, plan, tw, null), new UTF8Encoding(true));
-                    if (Array.IndexOf(args, "--apply-ini") > 0 && r.Game.ConfigExists) GameOptimizer.Apply(r.Game.ConfigPath, plan.Changes);
+                    File.WriteAllText(repOut, Report.Build(r, plan, tw, null), new UTF8Encoding(true));
+                    if (Array.IndexOf(args, "--apply-ini") >= 0 && r.Game.ConfigExists) GameOptimizer.Apply(r.Game.ConfigPath, plan.Changes);
                     return 0;
                 }
-                catch (Exception ex) { File.WriteAllText(args[1], "ERROR: " + ex); return 1; }
+                catch (Exception ex) { File.WriteAllText(repOut, "ERROR: " + ex); return 1; }
             }
-            if (args.Length >= 2 && args[0] == "--restore")
+            int rstIdx = Array.IndexOf(args, "--restore");
+            if (rstIdx >= 0 && rstIdx + 1 < args.Length)
             {
                 string err;
-                return Engine.RunRestore(args[1], out err) ? 0 : 1;
+                return Engine.RunRestore(args[rstIdx + 1], out err) ? 0 : 1;
             }
 
             string shotDir = null;

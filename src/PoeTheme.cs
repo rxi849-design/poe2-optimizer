@@ -16,42 +16,175 @@ namespace Poe2Optimizer
 
     public static class PoeTheme
     {
-        // Палитра Path of Exile 2: строгий вулканический обсидиан, состаренная бронза, приглушённое золото, тёплый камень
-        public static readonly Color BgCanvas = Color.FromArgb(10, 9, 12);
-        public static readonly Color BgHeader = Color.FromArgb(15, 13, 18);
-        public static readonly Color BgHeaderTop = Color.FromArgb(20, 17, 23);
-        public static readonly Color BgSurface = Color.FromArgb(19, 17, 23);
-        public static readonly Color BgSurfaceAlt = Color.FromArgb(24, 21, 29);
-        public static readonly Color BgSurfaceHover = Color.FromArgb(32, 28, 37);
-        public static readonly Color BgRowSelect = Color.FromArgb(46, 37, 27);
-        public static readonly Color BgInput = Color.FromArgb(13, 12, 16);
-        public static readonly Color BgBanner = Color.FromArgb(22, 19, 20);
-        public static readonly Color BgCardHeadTop = Color.FromArgb(28, 24, 32);
-        public static readonly Color BgCardHeadBot = Color.FromArgb(20, 17, 24);
+        // Палитра Path of Exile 2: строгий вулканический обсидиан (или чистая белая тема) с золотой рамкой
+        public static bool IsLight { get; private set; }
+        public static event EventHandler Changed;
 
-        public static readonly Color BorderSubtle = Color.FromArgb(42, 35, 29);
-        public static readonly Color BorderBronze = Color.FromArgb(74, 59, 41);
-        public static readonly Color BorderBronzeHi = Color.FromArgb(116, 92, 60);
-        public static readonly Color BorderGold = Color.FromArgb(192, 152, 82);
+        public static Color BgCanvas = Color.FromArgb(10, 9, 12);
+        public static Color BgHeader = Color.FromArgb(15, 13, 18);
+        public static Color BgHeaderTop = Color.FromArgb(20, 17, 23);
+        public static Color BgSurface = Color.FromArgb(19, 17, 23);
+        public static Color BgSurfaceAlt = Color.FromArgb(24, 21, 29);
+        public static Color BgSurfaceHover = Color.FromArgb(32, 28, 37);
+        public static Color BgRowSelect = Color.FromArgb(46, 37, 27);
+        public static Color BgInput = Color.FromArgb(13, 12, 16);
+        public static Color BgBanner = Color.FromArgb(22, 19, 20);
+        public static Color BgCardHeadTop = Color.FromArgb(28, 24, 32);
+        public static Color BgCardHeadBot = Color.FromArgb(20, 17, 24);
 
-        public static readonly Color Gold = Color.FromArgb(215, 179, 108);
-        public static readonly Color GoldSoft = Color.FromArgb(182, 149, 90);
-        public static readonly Color GoldMuted = Color.FromArgb(148, 122, 78);
+        public static Color BorderSubtle = Color.FromArgb(42, 35, 29);
+        public static Color BorderBronze = Color.FromArgb(74, 59, 41);
+        public static Color BorderBronzeHi = Color.FromArgb(116, 92, 60);
+        public static Color BorderGold = Color.FromArgb(192, 152, 82);
 
-        public static readonly Color TextPrimary = Color.FromArgb(234, 227, 215);
-        public static readonly Color TextSecondary = Color.FromArgb(188, 179, 165);
-        public static readonly Color TextMuted = Color.FromArgb(146, 138, 126);
-        public static readonly Color TextDisabled = Color.FromArgb(104, 98, 90);
+        public static Color Gold = Color.FromArgb(215, 179, 108);
+        public static Color GoldSoft = Color.FromArgb(182, 149, 90);
+        public static Color GoldMuted = Color.FromArgb(148, 122, 78);
 
-        public static readonly Color CrimsonTop = Color.FromArgb(132, 34, 27);
-        public static readonly Color CrimsonBot = Color.FromArgb(80, 20, 16);
-        public static readonly Color CrimsonHoverTop = Color.FromArgb(160, 44, 34);
-        public static readonly Color CrimsonHoverBot = Color.FromArgb(104, 26, 20);
+        public static Color TextPrimary = Color.FromArgb(234, 227, 215);
+        public static Color TextSecondary = Color.FromArgb(188, 179, 165);
+        public static Color TextMuted = Color.FromArgb(146, 138, 126);
+        public static Color TextDisabled = Color.FromArgb(104, 98, 90);
 
-        public static readonly Color Ok = Color.FromArgb(108, 194, 132);
-        public static readonly Color Warn = Color.FromArgb(228, 176, 78);
-        public static readonly Color Crit = Color.FromArgb(228, 94, 84);
-        public static readonly Color Info = Color.FromArgb(136, 176, 218);
+        public static Color CrimsonTop = Color.FromArgb(132, 34, 27);
+        public static Color CrimsonBot = Color.FromArgb(80, 20, 16);
+        public static Color CrimsonHoverTop = Color.FromArgb(160, 44, 34);
+        public static Color CrimsonHoverBot = Color.FromArgb(104, 26, 20);
+
+        public static Color Ok = Color.FromArgb(108, 194, 132);
+        public static Color Warn = Color.FromArgb(228, 176, 78);
+        public static Color Crit = Color.FromArgb(228, 94, 84);
+        public static Color Info = Color.FromArgb(136, 176, 218);
+
+        static string ThemePath { get { return Path.Combine(Util.AppDataRoot, "theme.ini"); } }
+
+        public static void LoadSaved(string overrideTheme = null)
+        {
+            bool light = false;
+            if (!string.IsNullOrEmpty(overrideTheme))
+            {
+                light = string.Equals(overrideTheme, "light", StringComparison.OrdinalIgnoreCase) ||
+                        string.Equals(overrideTheme, "white", StringComparison.OrdinalIgnoreCase);
+            }
+            else
+            {
+                try
+                {
+                    if (File.Exists(ThemePath))
+                    {
+                        string txt = File.ReadAllText(ThemePath, Encoding.UTF8).Trim();
+                        light = txt.IndexOf("light", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                                txt.IndexOf("white", StringComparison.OrdinalIgnoreCase) >= 0;
+                    }
+                }
+                catch { }
+            }
+            ApplyPalette(light);
+        }
+
+        public static void SetLight(bool light, bool save = true)
+        {
+            if (IsLight == light) return;
+            ApplyPalette(light);
+            if (save)
+            {
+                try
+                {
+                    Directory.CreateDirectory(Util.AppDataRoot);
+                    File.WriteAllText(ThemePath, "Theme=" + (light ? "light" : "dark") + "\r\n", Encoding.UTF8);
+                }
+                catch { }
+            }
+            var h = Changed;
+            if (h != null) h(null, EventArgs.Empty);
+        }
+
+        static void ApplyPalette(bool light)
+        {
+            IsLight = light;
+            if (light)
+            {
+                BgCanvas = Color.FromArgb(247, 246, 242);
+                BgHeader = Color.FromArgb(255, 255, 255);
+                BgHeaderTop = Color.FromArgb(255, 255, 255);
+                BgSurface = Color.FromArgb(255, 255, 255);
+                BgSurfaceAlt = Color.FromArgb(249, 247, 242);
+                BgSurfaceHover = Color.FromArgb(245, 240, 228);
+                BgRowSelect = Color.FromArgb(247, 238, 215);
+                BgInput = Color.FromArgb(255, 255, 255);
+                BgBanner = Color.FromArgb(253, 250, 241);
+                BgCardHeadTop = Color.FromArgb(255, 255, 255);
+                BgCardHeadBot = Color.FromArgb(249, 245, 235);
+
+                BorderSubtle = Color.FromArgb(236, 230, 216);
+                BorderBronze = Color.FromArgb(220, 210, 190);
+                BorderBronzeHi = Color.FromArgb(166, 126, 54);
+                BorderGold = Color.FromArgb(192, 152, 82);
+
+                Gold = Color.FromArgb(148, 108, 34);
+                GoldSoft = Color.FromArgb(160, 120, 46);
+                GoldMuted = Color.FromArgb(138, 109, 58);
+
+                TextPrimary = Color.FromArgb(28, 25, 22);
+                TextSecondary = Color.FromArgb(68, 62, 54);
+                TextMuted = Color.FromArgb(112, 104, 93);
+                TextDisabled = Color.FromArgb(128, 120, 108);
+
+                CrimsonTop = Color.FromArgb(148, 38, 30);
+                CrimsonBot = Color.FromArgb(104, 24, 19);
+                CrimsonHoverTop = Color.FromArgb(172, 46, 36);
+                CrimsonHoverBot = Color.FromArgb(122, 30, 23);
+
+                Ok = Color.FromArgb(26, 134, 68);
+                Warn = Color.FromArgb(178, 114, 12);
+                Crit = Color.FromArgb(196, 46, 40);
+                Info = Color.FromArgb(36, 102, 174);
+            }
+            else
+            {
+                BgCanvas = Color.FromArgb(10, 9, 12);
+                BgHeader = Color.FromArgb(15, 13, 18);
+                BgHeaderTop = Color.FromArgb(20, 17, 23);
+                BgSurface = Color.FromArgb(19, 17, 23);
+                BgSurfaceAlt = Color.FromArgb(24, 21, 29);
+                BgSurfaceHover = Color.FromArgb(32, 28, 37);
+                BgRowSelect = Color.FromArgb(46, 37, 27);
+                BgInput = Color.FromArgb(13, 12, 16);
+                BgBanner = Color.FromArgb(22, 19, 20);
+                BgCardHeadTop = Color.FromArgb(28, 24, 32);
+                BgCardHeadBot = Color.FromArgb(20, 17, 24);
+
+                BorderSubtle = Color.FromArgb(42, 35, 29);
+                BorderBronze = Color.FromArgb(74, 59, 41);
+                BorderBronzeHi = Color.FromArgb(116, 92, 60);
+                BorderGold = Color.FromArgb(192, 152, 82);
+
+                Gold = Color.FromArgb(215, 179, 108);
+                GoldSoft = Color.FromArgb(182, 149, 90);
+                GoldMuted = Color.FromArgb(148, 122, 78);
+
+                TextPrimary = Color.FromArgb(234, 227, 215);
+                TextSecondary = Color.FromArgb(188, 179, 165);
+                TextMuted = Color.FromArgb(146, 138, 126);
+                TextDisabled = Color.FromArgb(104, 98, 90);
+
+                CrimsonTop = Color.FromArgb(132, 34, 27);
+                CrimsonBot = Color.FromArgb(80, 20, 16);
+                CrimsonHoverTop = Color.FromArgb(160, 44, 34);
+                CrimsonHoverBot = Color.FromArgb(104, 26, 20);
+
+                Ok = Color.FromArgb(108, 194, 132);
+                Warn = Color.FromArgb(228, 176, 78);
+                Crit = Color.FromArgb(228, 94, 84);
+                Info = Color.FromArgb(136, 176, 218);
+            }
+
+            // Пересоздаём водяной знак с подходящей прозрачностью для новой темы
+            watermarkLoaded = false;
+            watermarkScaledSize = -1;
+            if (watermarkScaled != null) { watermarkScaled.Dispose(); watermarkScaled = null; }
+            if (watermarkBase != null) { watermarkBase.Dispose(); watermarkBase = null; }
+        }
 
         // Шрифты с безопасным фоллбэком для любой Windows 10/11
         static readonly HashSet<string> InstalledFonts = LoadInstalledFonts();
@@ -112,7 +245,7 @@ namespace Poe2Optimizer
                                 using (var g = Graphics.FromImage(faded))
                                 using (var ia = new ImageAttributes())
                                 {
-                                    var cm = new ColorMatrix { Matrix33 = 0.145f };
+                                    var cm = new ColorMatrix { Matrix33 = IsLight ? 0.055f : 0.145f };
                                     ia.SetColorMatrix(cm, ColorMatrixFlag.Default, ColorAdjustType.Bitmap);
                                     g.DrawImage(raw, new Rectangle(0, 0, raw.Width, raw.Height),
                                         0, 0, raw.Width, raw.Height, GraphicsUnit.Pixel, ia);
@@ -260,14 +393,14 @@ namespace Poe2Optimizer
             if (handle == IntPtr.Zero) return;
             try
             {
-                int dark = 1;
+                int dark = IsLight ? 0 : 1;
                 if (DwmSetWindowAttribute(handle, 20, ref dark, sizeof(int)) != 0)
                     DwmSetWindowAttribute(handle, 19, ref dark, sizeof(int));
 
-                // Windows 11: окраска системной полосы заголовка и тонкой рамки окна под обсидиан/бронзу
+                // Windows 11: окраска системной полосы заголовка и золотой/бронзовой рамки окна
                 int caption = ToColorRef(BgHeaderTop);
                 DwmSetWindowAttribute(handle, 35, ref caption, sizeof(int));
-                int border = ToColorRef(BorderBronze);
+                int border = ToColorRef(IsLight ? BorderGold : BorderBronze);
                 DwmSetWindowAttribute(handle, 34, ref border, sizeof(int));
                 int text = ToColorRef(Gold);
                 DwmSetWindowAttribute(handle, 36, ref text, sizeof(int));
@@ -281,7 +414,7 @@ namespace Poe2Optimizer
             Action apply = () =>
             {
                 if (!c.IsHandleCreated) return;
-                try { SetWindowTheme(c.Handle, "DarkMode_Explorer", null); } catch { }
+                try { SetWindowTheme(c.Handle, IsLight ? "Explorer" : "DarkMode_Explorer", null); } catch { }
             };
             if (c.IsHandleCreated) apply();
             else c.HandleCreated += (s, e) => apply();
@@ -301,6 +434,64 @@ namespace Poe2Optimizer
             if (stroke.HasValue)
                 using (var p = new Pen(stroke.Value, 1f))
                     g.DrawPolygon(p, pts);
+        }
+
+        public static readonly Font FontDialogTitle = MakeFont(UiSemiFamily, 10.5f, FontStyle.Bold);
+
+        public static GraphicsPath CreateRoundedRect(Rectangle r, int radius)
+        {
+            var path = new GraphicsPath();
+            int d = Math.Min(radius * 2, Math.Min(r.Width, r.Height));
+            if (d <= 1) { path.AddRectangle(r); return path; }
+            path.AddArc(r.X, r.Y, d, d, 180, 90);
+            path.AddArc(r.Right - d, r.Y, d, d, 270, 90);
+            path.AddArc(r.Right - d, r.Bottom - d, d, d, 0, 90);
+            path.AddArc(r.X, r.Bottom - d, d, d, 90, 90);
+            path.CloseFigure();
+            return path;
+        }
+
+        public static Color ResolveParentBackColor(Control c)
+        {
+            Control cur = c != null ? c.Parent : null;
+            while (cur != null)
+            {
+                if (cur.BackColor != Color.Transparent && cur.BackColor.A == 255)
+                    return cur.BackColor;
+                cur = cur.Parent;
+            }
+            return BgCanvas;
+        }
+
+        /// <summary>Показывает модальный диалог поверх полупрозрачной затемняющей подложки.</summary>
+        public static DialogResult ShowModal(Form owner, Form dialog)
+        {
+            if (dialog == null) return DialogResult.Cancel;
+            if (owner == null || owner.IsDisposed || !owner.Visible || owner.WindowState == FormWindowState.Minimized)
+                return dialog.ShowDialog(owner);
+
+            using (var dim = new Form())
+            {
+                dim.StartPosition = FormStartPosition.Manual;
+                dim.FormBorderStyle = FormBorderStyle.None;
+                dim.ShowInTaskbar = false;
+                dim.BackColor = Color.Black;
+                dim.Opacity = IsLight ? 0.22 : 0.46;
+                dim.Bounds = owner.Bounds;
+                dim.Enabled = false;
+                dim.Owner = owner;
+                dim.Show();
+                try
+                {
+                    dialog.StartPosition = FormStartPosition.CenterParent;
+                    return dialog.ShowDialog(dim);
+                }
+                finally
+                {
+                    dim.Close();
+                    if (!owner.IsDisposed) owner.Activate();
+                }
+            }
         }
 
         public static void DrawCornerAccents(Graphics g, Rectangle rect, Color c, int len)
@@ -340,6 +531,7 @@ namespace Poe2Optimizer
         {
             dgv.EnableHeadersVisualStyles = false;
             dgv.BorderStyle = BorderStyle.None;
+            dgv.ScrollBars = ScrollBars.Vertical;
             dgv.BackgroundColor = BgInput;
             dgv.GridColor = BorderSubtle;
             dgv.CellBorderStyle = DataGridViewCellBorderStyle.SingleHorizontal;
@@ -360,12 +552,12 @@ namespace Poe2Optimizer
 
             dgv.ColumnHeadersDefaultCellStyle = new DataGridViewCellStyle
             {
-                BackColor = Color.FromArgb(24, 20, 29),
+                BackColor = BgCardHeadTop,
                 ForeColor = GoldSoft,
                 Font = FontSmallBold,
                 Padding = new Padding(8, 0, 8, 0),
                 Alignment = DataGridViewContentAlignment.MiddleLeft,
-                SelectionBackColor = Color.FromArgb(24, 20, 29),
+                SelectionBackColor = BgCardHeadTop,
                 SelectionForeColor = GoldSoft,
                 WrapMode = DataGridViewTriState.False
             };
@@ -426,7 +618,7 @@ namespace Poe2Optimizer
                 if (e.RowIndex == -1)
                 {
                     var hr = e.CellBounds;
-                    using (var bg = new SolidBrush(Color.FromArgb(24, 20, 29)))
+                    using (var bg = new SolidBrush(BgCardHeadTop))
                         e.Graphics.FillRectangle(bg, hr);
                     using (var p = new Pen(BorderBronze, 1f))
                         e.Graphics.DrawLine(p, hr.Left, hr.Bottom - 1, hr.Right, hr.Bottom - 1);
@@ -450,7 +642,7 @@ namespace Poe2Optimizer
                 using (var baseBr = new SolidBrush(BgInput))
                     e.Graphics.FillRectangle(baseBr, e.CellBounds);
                 DrawWindowWatermark(e.Graphics, dgv, e.CellBounds);
-                int tintAlpha = isSelected ? 205 : (e.RowIndex == hoveredRow ? 185 : (e.RowIndex % 2 == 1 ? 140 : 95));
+                int tintAlpha = IsLight ? (isSelected ? 238 : (e.RowIndex == hoveredRow ? 228 : (e.RowIndex % 2 == 1 ? 220 : 208))) : (isSelected ? 205 : (e.RowIndex == hoveredRow ? 185 : (e.RowIndex % 2 == 1 ? 140 : 95)));
                 using (var rowBr = new SolidBrush(Color.FromArgb(tintAlpha, rowColor)))
                     e.Graphics.FillRectangle(rowBr, e.CellBounds);
 
@@ -482,13 +674,100 @@ namespace Poe2Optimizer
             };
         }
 
+        public static void RefreshGridColors(DataGridView dgv)
+        {
+            if (dgv == null) return;
+            dgv.BackgroundColor = BgInput;
+            dgv.GridColor = BorderSubtle;
+            dgv.ColumnHeadersDefaultCellStyle.BackColor = BgCardHeadTop;
+            dgv.ColumnHeadersDefaultCellStyle.SelectionBackColor = BgCardHeadTop;
+            dgv.ColumnHeadersDefaultCellStyle.ForeColor = GoldSoft;
+            dgv.ColumnHeadersDefaultCellStyle.SelectionForeColor = GoldSoft;
+            dgv.DefaultCellStyle.BackColor = BgSurface;
+            dgv.DefaultCellStyle.ForeColor = TextPrimary;
+            dgv.DefaultCellStyle.SelectionBackColor = BgRowSelect;
+            dgv.DefaultCellStyle.SelectionForeColor = TextPrimary;
+            dgv.AlternatingRowsDefaultCellStyle.BackColor = BgSurfaceAlt;
+            dgv.AlternatingRowsDefaultCellStyle.ForeColor = TextPrimary;
+            dgv.AlternatingRowsDefaultCellStyle.SelectionBackColor = BgRowSelect;
+            dgv.AlternatingRowsDefaultCellStyle.SelectionForeColor = TextPrimary;
+            ApplyDarkScrollBar(dgv);
+            dgv.Invalidate(true);
+        }
+
+        public static void ApplyToTree(Control root)
+        {
+            if (root == null) return;
+            if (root is Form || root is PoeWatermarkPanel)
+            {
+                root.BackColor = BgCanvas;
+                root.ForeColor = TextPrimary;
+            }
+            else if (root is PoeHeaderPanel || root is PoeNavBar)
+            {
+                root.BackColor = BgHeader;
+            }
+            else if (root is PoeCard)
+            {
+                var card = (PoeCard)root;
+                card.BackColor = BgSurface;
+                card.ForeColor = TextPrimary;
+                card.Body.BackColor = BgInput;
+            }
+            else if (root is PoeToolbarCard)
+            {
+                root.BackColor = BgSurface;
+                foreach (Control ch in root.Controls) ch.BackColor = BgSurface;
+            }
+            else if (root is PoeSplitContainer)
+            {
+                var sc = (PoeSplitContainer)root;
+                sc.BackColor = BgCanvas;
+                sc.Panel1.BackColor = BgCanvas;
+                sc.Panel2.BackColor = BgCanvas;
+            }
+            else if (root is PoeStatTile)
+            {
+                root.BackColor = BgSurface;
+            }
+            else if (root is PoeBanner)
+            {
+                root.BackColor = BgBanner;
+            }
+            else if (root is PoeLogView)
+            {
+                root.BackColor = BgInput;
+                root.ForeColor = TextPrimary;
+            }
+            else if (root is DataGridView)
+            {
+                RefreshGridColors((DataGridView)root);
+                var pg = root as PoeDataGridView;
+                if (pg != null) pg.SyncScrollBar();
+            }
+            else if (root is PoeCheckBox || root is PoeRadioButton)
+            {
+                root.ForeColor = TextPrimary;
+                if (root.Parent != null && root.Parent.BackColor != Color.Transparent)
+                    root.BackColor = root.Parent.BackColor;
+            }
+            else if (root is PoeToolsButton)
+            {
+                ((PoeToolsButton)root).RefreshTheme();
+            }
+
+            foreach (Control ch in root.Controls)
+                ApplyToTree(ch);
+            root.Invalidate();
+        }
+
         public static void DrawStyledCheckGlyph(Graphics g, Rectangle box, bool isChecked, bool enabled, bool hover)
         {
             Color bg = !enabled
-                ? Color.FromArgb(20, 18, 24)
-                : isChecked ? Color.FromArgb(62, 46, 26) : BgInput;
+                ? (IsLight ? Color.FromArgb(242, 240, 235) : Color.FromArgb(20, 18, 24))
+                : isChecked ? (IsLight ? Color.FromArgb(248, 239, 214) : Color.FromArgb(62, 46, 26)) : BgInput;
             Color border = !enabled
-                ? Color.FromArgb(52, 45, 38)
+                ? (IsLight ? Color.FromArgb(215, 208, 194) : Color.FromArgb(52, 45, 38))
                 : (isChecked || hover) ? BorderGold : BorderBronzeHi;
 
             using (var br = new SolidBrush(bg))
@@ -531,9 +810,108 @@ namespace Poe2Optimizer
 
     public class PoeDataGridView : DataGridView
     {
+        static readonly MethodInfo MiVScroll = typeof(DataGridView).GetMethod(
+            "DataGridViewVScroll", BindingFlags.Instance | BindingFlags.NonPublic);
+
+        readonly PoeGridScrollBar themedVBar;
+        bool syncingBar;
+
         public PoeDataGridView()
         {
             SetStyle(ControlStyles.ResizeRedraw | ControlStyles.OptimizedDoubleBuffer, true);
+            ScrollBars = ScrollBars.Vertical;
+
+            var vsb = VerticalScrollBar;
+            themedVBar = new PoeGridScrollBar(this, vsb, ApplyVScrollValue, ForwardWheel);
+            Controls.Add(themedVBar);
+
+            vsb.VisibleChanged += (s, e) => SyncScrollBar();
+            vsb.SizeChanged += (s, e) => SyncScrollBar();
+            vsb.LocationChanged += (s, e) => SyncScrollBar();
+            vsb.ValueChanged += (s, e) => { if (themedVBar.Visible) themedVBar.Invalidate(); };
+
+            Scroll += (s, e) => { if (themedVBar.Visible) themedVBar.Invalidate(); };
+            RowsAdded += (s, e) => SyncScrollBar();
+            RowsRemoved += (s, e) => SyncScrollBar();
+            RowHeightChanged += (s, e) => SyncScrollBar();
+            ColumnHeadersHeightChanged += (s, e) => SyncScrollBar();
+            DataBindingComplete += (s, e) => SyncScrollBar();
+        }
+
+        void ForwardWheel(MouseEventArgs e)
+        {
+            base.OnMouseWheel(e);
+            SyncScrollBar();
+        }
+
+        public void ApplyVScrollValue(int targetVal)
+        {
+            var vsb = VerticalScrollBar;
+            if (vsb == null || !vsb.Visible) return;
+            int large = Math.Max(1, vsb.LargeChange);
+            int maxVal = Math.Max(vsb.Minimum, vsb.Maximum - large + 1);
+            int clamped = Math.Max(vsb.Minimum, Math.Min(maxVal, targetVal));
+            int old = vsb.Value;
+            if (clamped == old) return;
+
+            try
+            {
+                if (MiVScroll != null)
+                {
+                    vsb.Value = clamped;
+                    MiVScroll.Invoke(this, new object[] { vsb, new ScrollEventArgs(ScrollEventType.ThumbTrack, old, clamped, ScrollOrientation.VerticalScroll) });
+                    MiVScroll.Invoke(this, new object[] { vsb, new ScrollEventArgs(ScrollEventType.EndScroll, clamped, clamped, ScrollOrientation.VerticalScroll) });
+                    Invalidate();
+                    return;
+                }
+            }
+            catch { }
+
+            try
+            {
+                if (RowCount > 0 && maxVal > vsb.Minimum)
+                {
+                    int vis = Math.Max(1, DisplayedRowCount(false));
+                    int maxRow = Math.Max(0, RowCount - vis);
+                    double ratio = (double)(clamped - vsb.Minimum) / (maxVal - vsb.Minimum);
+                    int row = Math.Max(0, Math.Min(maxRow, (int)Math.Round(ratio * maxRow)));
+                    FirstDisplayedScrollingRowIndex = row;
+                }
+            }
+            catch { }
+        }
+
+        public void SyncScrollBar()
+        {
+            if (syncingBar || themedVBar == null || IsDisposed) return;
+            syncingBar = true;
+            try
+            {
+                var vsb = VerticalScrollBar;
+                bool show = vsb != null && vsb.Visible && vsb.Width > 0 && vsb.Height > 0;
+                if (themedVBar.Visible != show) themedVBar.Visible = show;
+                if (show)
+                {
+                    // Перекрываем нативный белый VScrollBar целиком (включая стык в зоне заголовка таблицы)
+                    var target = new Rectangle(vsb.Left, 0, Math.Max(vsb.Width, ClientSize.Width - vsb.Left), ClientSize.Height);
+                    if (themedVBar.Bounds != target) themedVBar.Bounds = target;
+                    themedVBar.BringToFront();
+                    themedVBar.Invalidate();
+                }
+            }
+            finally { syncingBar = false; }
+        }
+
+        protected override void OnLayout(LayoutEventArgs e)
+        {
+            base.OnLayout(e);
+            SyncScrollBar();
+        }
+
+        protected override void OnHandleCreated(EventArgs e)
+        {
+            base.OnHandleCreated(e);
+            SyncScrollBar();
         }
 
         protected override void PaintBackground(Graphics graphics, Rectangle clipBounds, Rectangle gridBounds)
@@ -546,6 +924,7 @@ namespace Poe2Optimizer
         protected override void OnResize(EventArgs e)
         {
             base.OnResize(e);
+            SyncScrollBar();
             Invalidate();
         }
     }
@@ -998,12 +1377,18 @@ namespace Poe2Optimizer
             var tr = ThumbRect();
             if (!tr.IsEmpty)
             {
-                var track = new Rectangle(tr.Left + 2, 4, tr.Width - 4, Math.Max(8, ClientSize.Height - 8));
-                using (var tbr = new SolidBrush(Color.FromArgb(40, PoeTheme.BorderBronze)))
+                bool light = PoeTheme.IsLight;
+                var track = new Rectangle(tr.Left + 2, 4, Math.Max(4, tr.Width - 4), Math.Max(8, ClientSize.Height - 8));
+                Color railCol = light ? Color.FromArgb(237, 231, 217) : Color.FromArgb(26, 22, 31);
+                using (var tbr = new SolidBrush(railCol))
                     g.FillRectangle(tbr, track);
-                Color thumbCol = draggingThumb ? PoeTheme.Gold : hoverTrack ? PoeTheme.BorderGold : PoeTheme.BorderBronze;
-                using (var br = new SolidBrush(thumbCol))
-                    g.FillRectangle(br, tr);
+                var thumb = new Rectangle(tr.Left + 1, tr.Top, Math.Max(4, tr.Width - 2), Math.Max(8, tr.Height));
+                Color tTop = draggingThumb ? PoeTheme.Gold : hoverTrack ? (light ? Color.FromArgb(206, 166, 94) : PoeTheme.GoldSoft) : (light ? Color.FromArgb(214, 182, 122) : PoeTheme.BorderBronzeHi);
+                Color tBot = draggingThumb ? PoeTheme.BorderGold : hoverTrack ? (light ? Color.FromArgb(176, 134, 62) : PoeTheme.BorderGold) : (light ? Color.FromArgb(192, 152, 82) : PoeTheme.BorderBronze);
+                using (var br = new LinearGradientBrush(thumb, tTop, tBot, LinearGradientMode.Horizontal))
+                    g.FillRectangle(br, thumb);
+                using (var tp = new Pen(light ? PoeTheme.BorderGold : PoeTheme.BorderBronzeHi, 1f))
+                    g.DrawRectangle(tp, thumb.X, thumb.Y, thumb.Width - 1, thumb.Height - 1);
             }
         }
     }
@@ -1127,6 +1512,8 @@ namespace Poe2Optimizer
         protected override void OnClick(EventArgs e)
         {
             base.OnClick(e);
+            menu.BackColor = PoeTheme.BgSurface;
+            menu.ForeColor = PoeTheme.TextPrimary;
             RefreshLabel();
             menu.Show(this, new Point(Width - menu.PreferredSize.Width, Height + 2));
         }
@@ -1142,17 +1529,26 @@ namespace Poe2Optimizer
             var r = new Rectangle(0, 0, Width - 1, Height - 1);
             if (r.Width <= 1 || r.Height <= 1) return;
 
-            Color top = pressed ? Color.FromArgb(24, 21, 29) : hover ? Color.FromArgb(44, 38, 50) : Color.FromArgb(30, 26, 36);
-            Color bot = pressed ? Color.FromArgb(17, 15, 21) : hover ? Color.FromArgb(29, 25, 34) : Color.FromArgb(20, 17, 25);
+            Color top = PoeTheme.IsLight
+                ? (pressed ? Color.FromArgb(241, 235, 220) : hover ? Color.FromArgb(255, 252, 244) : Color.FromArgb(255, 255, 255))
+                : (pressed ? Color.FromArgb(24, 21, 29) : hover ? Color.FromArgb(44, 38, 50) : Color.FromArgb(30, 26, 36));
+            Color bot = PoeTheme.IsLight
+                ? (pressed ? Color.FromArgb(233, 225, 206) : hover ? Color.FromArgb(248, 241, 224) : Color.FromArgb(248, 245, 238))
+                : (pressed ? Color.FromArgb(17, 15, 21) : hover ? Color.FromArgb(29, 25, 34) : Color.FromArgb(20, 17, 25));
             Color border = (hover || Focused) ? PoeTheme.BorderGold : PoeTheme.BorderBronze;
             Color ink = (hover || Focused) ? PoeTheme.Gold : PoeTheme.TextPrimary;
 
-            using (var br = new LinearGradientBrush(r, top, bot, LinearGradientMode.Vertical))
-                g.FillRectangle(br, r);
-            using (var p = new Pen(border, 1f))
-                g.DrawRectangle(p, r);
-            if (hover || Focused)
-                PoeTheme.DrawCornerAccents(g, new Rectangle(0, 0, Width, Height), PoeTheme.Gold, 4);
+            g.Clear(PoeTheme.ResolveParentBackColor(this));
+            var prevSm = g.SmoothingMode;
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            using (var path = PoeTheme.CreateRoundedRect(r, 4))
+            {
+                using (var br = new LinearGradientBrush(r, top, bot, LinearGradientMode.Vertical))
+                    g.FillPath(br, path);
+                using (var p = new Pen(PoeTheme.IsLight ? ((hover || Focused) ? PoeTheme.BorderBronzeHi : PoeTheme.BorderGold) : border, 1f))
+                    g.DrawPath(p, path);
+            }
+            g.SmoothingMode = prevSm;
 
             // Crisp vector globe icon
             g.SmoothingMode = SmoothingMode.AntiAlias;
@@ -1187,8 +1583,10 @@ namespace Poe2Optimizer
     {
         const string TitleText = "POE II  ·  UNOFFICIAL OPTIMIZER";
 
-        readonly PoePillBadge badgeAdmin;
+        readonly PoeAdminChip adminChip;
         readonly PoeButton btnElevate;
+        readonly ToolTip tipRef;
+        readonly PoeThemeToggle toggleTheme;
         readonly PoeLangButton btnLang;
         bool lastAdmin;
         int cachedTextRight = 400;
@@ -1201,19 +1599,22 @@ namespace Poe2Optimizer
             BackColor = PoeTheme.BgHeader;
 
             btnElevate = elevateButton;
-            btnElevate.Anchor = AnchorStyles.None;
-            btnElevate.Margin = new Padding(0);
+            tipRef = sharedTip;
+
+            adminChip = new PoeAdminChip { Anchor = AnchorStyles.None, Margin = new Padding(0) };
+            adminChip.Click += (s, e) => { if (btnElevate != null) btnElevate.TriggerClick(); };
 
             btnLang = new PoeLangButton { Anchor = AnchorStyles.None, Margin = new Padding(0) };
             if (sharedTip != null) sharedTip.SetToolTip(btnLang, Loc.T("hdr.lang_tip"));
 
-            badgeAdmin = new PoePillBadge { Anchor = AnchorStyles.None };
+            toggleTheme = new PoeThemeToggle { Anchor = AnchorStyles.None, Margin = new Padding(0) };
+            if (sharedTip != null) sharedTip.SetToolTip(toggleTheme, Loc.T("hdr.theme_tip"));
 
-            Controls.Add(badgeAdmin);
-            Controls.Add(btnElevate);
+            Controls.Add(adminChip);
+            Controls.Add(toggleTheme);
             Controls.Add(btnLang);
-            badgeAdmin.BringToFront();
-            btnElevate.BringToFront();
+            adminChip.BringToFront();
+            toggleTheme.BringToFront();
             btnLang.BringToFront();
 
             Height = Math.Max(66, PoeTheme.FontDisplay.Height + PoeTheme.FontSmall.Height + 28);
@@ -1224,11 +1625,9 @@ namespace Poe2Optimizer
         public void SetAdminState(bool isAdmin)
         {
             lastAdmin = isAdmin;
-            if (isAdmin)
-                badgeAdmin.Set(Loc.T("hdr.admin"), PoeTheme.Ok);
-            else
-                badgeAdmin.Set(Loc.T("hdr.noadmin"), PoeTheme.Warn);
-            btnElevate.Visible = !isAdmin;
+            adminChip.SetState(isAdmin, isAdmin ? Loc.T("hdr.admin") : Loc.T("btn.elevate"));
+            if (tipRef != null)
+                tipRef.SetToolTip(adminChip, Loc.T(isAdmin ? "hdr.admin_tip" : "hdr.noadmin_tip"));
             LayoutChildren();
             Invalidate();
         }
@@ -1236,7 +1635,11 @@ namespace Poe2Optimizer
         public void RefreshLocale(ToolTip sharedTip = null)
         {
             btnLang.RefreshLabel();
-            if (sharedTip != null) sharedTip.SetToolTip(btnLang, Loc.T("hdr.lang_tip"));
+            if (sharedTip != null)
+            {
+                sharedTip.SetToolTip(btnLang, Loc.T("hdr.lang_tip"));
+                sharedTip.SetToolTip(toggleTheme, Loc.T("hdr.theme_tip"));
+            }
             SetAdminState(lastAdmin);
         }
 
@@ -1276,28 +1679,28 @@ namespace Poe2Optimizer
             btnLang.Location = new Point(lx, ly);
             rightX = lx - 10;
 
-            if (btnElevate.Visible)
-            {
-                btnElevate.AutoMeasure();
-                int bx = Math.Max(textLeft + 80, rightX - btnElevate.Width);
-                int by = Math.Max(4, midY - btnElevate.Height / 2);
-                btnElevate.Location = new Point(bx, by);
-                rightX = bx - 10;
-            }
+            toggleTheme.AutoMeasure();
+            int tx = Math.Max(textLeft + 80, rightX - toggleTheme.Width);
+            int ty = Math.Max(4, midY - toggleTheme.Height / 2);
+            toggleTheme.Location = new Point(tx, ty);
+            rightX = tx - 10;
 
-            badgeAdmin.AutoMeasure();
-            if (rightX - badgeAdmin.Width >= textLeft + minTextBlock)
+            if (adminChip != null)
             {
-                badgeAdmin.Visible = true;
-                int ax = rightX - badgeAdmin.Width;
-                int ay = Math.Max(4, midY - badgeAdmin.Height / 2);
-                badgeAdmin.Location = new Point(ax, ay);
-                rightX = ax - 16;
-            }
-            else
-            {
-                badgeAdmin.Visible = false;
-                rightX -= 6;
+                adminChip.AutoMeasure();
+                if (rightX - adminChip.Width >= textLeft + minTextBlock)
+                {
+                    adminChip.Visible = true;
+                    int ax = rightX - adminChip.Width;
+                    int ay = Math.Max(4, midY - adminChip.Height / 2);
+                    adminChip.Location = new Point(ax, ay);
+                    rightX = ax - 14;
+                }
+                else
+                {
+                    adminChip.Visible = false;
+                    rightX -= 6;
+                }
             }
 
             int nextTextRight = Math.Max(textLeft + 40, rightX);
@@ -1332,7 +1735,7 @@ namespace Poe2Optimizer
             // Векторный ромб-орб в духе PoE 2
             float cx = 18 + 13;
             float cy = (r.Height - 1) / 2f;
-            PoeTheme.DrawDiamond(g, cx, cy, 11.5f, Color.FromArgb(28, 22, 18), PoeTheme.BorderGold);
+            PoeTheme.DrawDiamond(g, cx, cy, 11.5f, PoeTheme.IsLight ? Color.FromArgb(255, 252, 245) : Color.FromArgb(28, 22, 18), PoeTheme.BorderGold);
             PoeTheme.DrawDiamond(g, cx, cy, 7.2f, Color.FromArgb(106, 28, 20), PoeTheme.Gold);
             PoeTheme.DrawDiamond(g, cx, cy, 2.6f, PoeTheme.Gold);
             g.SmoothingMode = SmoothingMode.Default;
@@ -1491,6 +1894,8 @@ namespace Poe2Optimizer
             base.OnMouseUp(e);
             if (pressed) { pressed = false; Invalidate(); }
         }
+        public void TriggerClick() { if (Enabled) OnClick(EventArgs.Empty); }
+
         protected override void OnKeyDown(KeyEventArgs e)
         {
             base.OnKeyDown(e);
@@ -1503,13 +1908,14 @@ namespace Poe2Optimizer
             var r = new Rectangle(0, 0, Width - 1, Height - 1);
             if (r.Width <= 1 || r.Height <= 1) return;
 
+            bool light = PoeTheme.IsLight;
             Color top, bot, hi, border, txt;
             if (!Enabled)
             {
-                top = Color.FromArgb(22, 20, 26);
-                bot = Color.FromArgb(17, 15, 20);
+                top = light ? Color.FromArgb(244, 241, 235) : Color.FromArgb(24, 22, 29);
+                bot = light ? Color.FromArgb(237, 233, 226) : Color.FromArgb(19, 17, 23);
                 hi = Color.Transparent;
-                border = PoeTheme.BorderSubtle;
+                border = light ? Color.FromArgb(204, 196, 180) : Color.FromArgb(56, 48, 40);
                 txt = PoeTheme.TextDisabled;
             }
             else if (btnStyle == PoeButtonStyle.Primary)
@@ -1522,11 +1928,23 @@ namespace Poe2Optimizer
             }
             else if (btnStyle == PoeButtonStyle.Danger)
             {
-                top = pressed ? Color.FromArgb(52, 19, 21) : hover ? Color.FromArgb(74, 26, 28) : Color.FromArgb(44, 19, 21);
-                bot = pressed ? Color.FromArgb(32, 13, 15) : hover ? Color.FromArgb(48, 17, 19) : Color.FromArgb(28, 13, 15);
-                hi = Color.FromArgb(30, 228, 94, 84);
-                border = hover ? PoeTheme.Crit : Color.FromArgb(132, 54, 48);
-                txt = Color.FromArgb(242, 206, 200);
+                top = light
+                    ? (pressed ? Color.FromArgb(244, 218, 215) : hover ? Color.FromArgb(254, 238, 236) : Color.FromArgb(255, 246, 245))
+                    : (pressed ? Color.FromArgb(52, 19, 21) : hover ? Color.FromArgb(74, 26, 28) : Color.FromArgb(44, 19, 21));
+                bot = light
+                    ? (pressed ? Color.FromArgb(236, 204, 200) : hover ? Color.FromArgb(248, 224, 221) : Color.FromArgb(250, 236, 234))
+                    : (pressed ? Color.FromArgb(32, 13, 15) : hover ? Color.FromArgb(48, 17, 19) : Color.FromArgb(28, 13, 15));
+                hi = Color.FromArgb(light ? 25 : 30, 228, 94, 84);
+                border = hover ? PoeTheme.Crit : (light ? Color.FromArgb(204, 104, 98) : Color.FromArgb(132, 54, 48));
+                txt = light ? Color.FromArgb(158, 36, 30) : Color.FromArgb(242, 206, 200);
+            }
+            else if (light)
+            {
+                top = pressed ? Color.FromArgb(241, 235, 220) : hover ? Color.FromArgb(255, 252, 244) : Color.FromArgb(255, 255, 255);
+                bot = pressed ? Color.FromArgb(233, 225, 206) : hover ? Color.FromArgb(248, 241, 224) : Color.FromArgb(248, 245, 238);
+                hi = Color.FromArgb(hover ? 80 : 40, 255, 255, 255);
+                border = hover ? PoeTheme.BorderBronzeHi : PoeTheme.BorderGold;
+                txt = hover ? PoeTheme.Gold : PoeTheme.TextPrimary;
             }
             else
             {
@@ -1537,18 +1955,20 @@ namespace Poe2Optimizer
                 txt = hover ? PoeTheme.Gold : PoeTheme.TextPrimary;
             }
 
-            using (var br = new LinearGradientBrush(r, top, bot, LinearGradientMode.Vertical))
-                g.FillRectangle(br, r);
-
-            if (hi.A > 0 && !pressed)
-                using (var hp = new Pen(hi, 1f))
-                    g.DrawLine(hp, 1, 1, Width - 2, 1);
-
-            using (var p = new Pen(border, 1f))
-                g.DrawRectangle(p, r);
-
-            if (Enabled && (hover || btnStyle == PoeButtonStyle.Primary || Focused))
-                PoeTheme.DrawCornerAccents(g, new Rectangle(0, 0, Width, Height), hover || Focused ? PoeTheme.Gold : PoeTheme.BorderGold, 4);
+            g.Clear(PoeTheme.ResolveParentBackColor(this));
+            var prevSm = g.SmoothingMode;
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            using (var path = PoeTheme.CreateRoundedRect(r, 4))
+            {
+                using (var br = new LinearGradientBrush(r, top, bot, LinearGradientMode.Vertical))
+                    g.FillPath(br, path);
+                if (hi.A > 0 && !pressed)
+                    using (var hp = new Pen(hi, 1f))
+                        g.DrawLine(hp, 4, 1, Width - 5, 1);
+                using (var p = new Pen(border, (Enabled && Focused) ? 1.4f : 1f))
+                    g.DrawPath(p, path);
+            }
+            g.SmoothingMode = prevSm;
 
             var textRect = new Rectangle(10, pressed ? 1 : 0, Math.Max(1, Width - 20), Math.Max(1, Height - 1));
             TextRenderer.DrawText(g, base.Text ?? "", Font, textRect, txt,
@@ -1629,7 +2049,7 @@ namespace Poe2Optimizer
             float cx = 8f;
             float cy = Height / 2f;
             Color outerBorder = !Enabled ? PoeTheme.BorderSubtle : (isChecked || hover || Focused) ? PoeTheme.BorderGold : PoeTheme.BorderBronzeHi;
-            Color fill = isChecked ? Color.FromArgb(46, 35, 22) : PoeTheme.BgInput;
+            Color fill = isChecked ? (PoeTheme.IsLight ? Color.FromArgb(248, 239, 214) : Color.FromArgb(46, 35, 22)) : PoeTheme.BgInput;
             PoeTheme.DrawDiamond(g, cx, cy, 6.8f, fill, outerBorder);
             if (isChecked)
                 PoeTheme.DrawDiamond(g, cx, cy, 3.2f, Enabled ? PoeTheme.Gold : PoeTheme.TextDisabled);
@@ -1860,7 +2280,10 @@ namespace Poe2Optimizer
 
                 if (active)
                 {
-                    using (var br = new LinearGradientBrush(r, Color.FromArgb(24, 20, 26), Color.FromArgb(38, 30, 22), LinearGradientMode.Vertical))
+                    using (var br = new LinearGradientBrush(r,
+                        PoeTheme.IsLight ? Color.FromArgb(255, 255, 255) : Color.FromArgb(24, 20, 26),
+                        PoeTheme.IsLight ? Color.FromArgb(249, 242, 224) : Color.FromArgb(38, 30, 22),
+                        LinearGradientMode.Vertical))
                         g.FillRectangle(br, r);
                     using (var pSide = new Pen(PoeTheme.BorderSubtle, 1f))
                     {
@@ -1873,7 +2296,7 @@ namespace Poe2Optimizer
                 }
                 else if (hov)
                 {
-                    using (var br = new SolidBrush(Color.FromArgb(23, 20, 28)))
+                    using (var br = new SolidBrush(PoeTheme.IsLight ? Color.FromArgb(248, 245, 238) : Color.FromArgb(23, 20, 28)))
                         g.FillRectangle(br, new Rectangle(r.Left, 4, r.Width, r.Height - 4));
                     using (var p = new Pen(PoeTheme.BorderBronze, 1f))
                         g.DrawLine(p, r.Left + 8, Height - 1, r.Right - 8, Height - 1);
@@ -1908,7 +2331,9 @@ namespace Poe2Optimizer
                 if (hasBadge)
                 {
                     var brRect = new Rectangle(tr.Right + 7, (r.Height - badgeH) / 2, badgeW, badgeH);
-                    Color bBg = active ? Color.FromArgb(62, 47, 26) : Color.FromArgb(31, 27, 36);
+                    Color bBg = PoeTheme.IsLight
+                        ? (active ? Color.FromArgb(247, 237, 210) : Color.FromArgb(242, 239, 232))
+                        : (active ? Color.FromArgb(62, 47, 26) : Color.FromArgb(31, 27, 36));
                     Color bBd = active ? PoeTheme.BorderGold : PoeTheme.BorderBronze;
                     Color bTx = active ? PoeTheme.Gold : PoeTheme.TextSecondary;
                     using (var br = new SolidBrush(bBg)) g.FillRectangle(br, brRect);
@@ -2002,7 +2427,7 @@ namespace Poe2Optimizer
             using (var bp = new Pen(PoeTheme.BorderBronze, 1f))
                 g.DrawRectangle(bp, r);
 
-            PoeTheme.DrawCornerAccents(g, new Rectangle(0, 0, Width, Height), PoeTheme.BorderGold, 5);
+            PoeTheme.DrawCornerAccents(g, new Rectangle(0, 0, Width, Height), PoeTheme.IsLight ? Color.FromArgb(135, PoeTheme.BorderGold) : PoeTheme.BorderGold, 4);
         }
     }
 
@@ -2014,6 +2439,13 @@ namespace Poe2Optimizer
         string valueText = Loc.T("tile.scanning");
         string subText = "";
         Color accentColor = PoeTheme.BorderGold;
+        int scorePct = -1;
+
+        public void SetScore(int score)
+        {
+            scorePct = score < 0 ? -1 : Math.Min(100, score);
+            Invalidate();
+        }
 
         public string HeaderText
         {
@@ -2091,8 +2523,8 @@ namespace Poe2Optimizer
                 g.FillRectangle(baseBr, r);
             PoeTheme.DrawWindowWatermark(g, this, e.ClipRectangle);
             using (var br = new LinearGradientBrush(r,
-                Color.FromArgb(196, 22, 19, 27),
-                Color.FromArgb(182, PoeTheme.BgSurface),
+                PoeTheme.IsLight ? Color.FromArgb(244, 255, 255, 255) : Color.FromArgb(196, 22, 19, 27),
+                PoeTheme.IsLight ? Color.FromArgb(238, 251, 248, 241) : Color.FromArgb(182, PoeTheme.BgSurface),
                 LinearGradientMode.Vertical))
                 g.FillRectangle(br, r);
 
@@ -2125,6 +2557,8 @@ namespace Poe2Optimizer
             TextRenderer.DrawText(g, subText, PoeTheme.FontSmall, subRect, PoeTheme.TextMuted,
                 TextFormatFlags.Left | TextFormatFlags.Top |
                 TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+
+            // Мини-шкала убрана: сводные шкалы показаны на верхней hero-карточке PoeScoreCard
         }
     }
 
@@ -2187,6 +2621,8 @@ namespace Poe2Optimizer
 
     public class PoeSplitContainer : SplitContainer
     {
+        bool hoverGrip;
+
         public PoeSplitContainer(Orientation orientation)
         {
             Dock = DockStyle.Fill;
@@ -2198,6 +2634,15 @@ namespace Poe2Optimizer
             PoeTheme.EnableDoubleBuffer(this);
             Paint += DrawGrip;
             SplitterMoved += (s, e) => Invalidate(true);
+            MouseMove += (s, e) =>
+            {
+                bool h = SplitterRectangle.Contains(e.Location);
+                if (h != hoverGrip) { hoverGrip = h; Invalidate(SplitterRectangle); }
+            };
+            MouseLeave += (s, e) =>
+            {
+                if (hoverGrip) { hoverGrip = false; Invalidate(SplitterRectangle); }
+            };
         }
 
         void DrawGrip(object sender, PaintEventArgs e)
@@ -2207,17 +2652,15 @@ namespace Poe2Optimizer
             using (var bg = new SolidBrush(PoeTheme.BgCanvas))
                 g.FillRectangle(bg, sr);
             PoeTheme.DrawWindowWatermark(g, this, sr);
-            using (var dot = new SolidBrush(PoeTheme.BorderBronze))
+            if (!hoverGrip) return;
+            using (var bar = new SolidBrush(Color.FromArgb(165, PoeTheme.BorderGold)))
             {
                 int cx = sr.Left + sr.Width / 2;
                 int cy = sr.Top + sr.Height / 2;
-                for (int i = -1; i <= 1; i++)
-                {
-                    if (Orientation == Orientation.Horizontal)
-                        g.FillRectangle(dot, cx + i * 8 - 1, cy - 1, 3, 2);
-                    else
-                        g.FillRectangle(dot, cx - 1, cy + i * 8 - 1, 2, 3);
-                }
+                if (Orientation == Orientation.Horizontal)
+                    g.FillRectangle(bar, cx - 22, cy - 1, 44, 2);
+                else
+                    g.FillRectangle(bar, cx - 1, cy - 22, 2, 44);
             }
         }
     }

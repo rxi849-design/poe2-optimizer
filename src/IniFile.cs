@@ -59,7 +59,7 @@ namespace Poe2Optimizer
         public string Get(string section, string key)
         {
             foreach (var l in lines)
-                if (l.Key != null && l.Section == section && string.Equals(l.Key, key, StringComparison.OrdinalIgnoreCase)) return l.Value;
+                if (l.Key != null && string.Equals(l.Section, section, StringComparison.OrdinalIgnoreCase) && string.Equals(l.Key, key, StringComparison.OrdinalIgnoreCase)) return l.Value;
             return null;
         }
 
@@ -68,7 +68,7 @@ namespace Poe2Optimizer
         {
             foreach (var l in lines)
             {
-                if (l.Key != null && l.Section == section && string.Equals(l.Key, key, StringComparison.OrdinalIgnoreCase))
+                if (l.Key != null && string.Equals(l.Section, section, StringComparison.OrdinalIgnoreCase) && string.Equals(l.Key, key, StringComparison.OrdinalIgnoreCase))
                 {
                     l.Value = value;
                     l.Raw = l.Key + "=" + value;
@@ -91,14 +91,22 @@ namespace Poe2Optimizer
             var sb = new StringBuilder();
             for (int i = 0; i < lines.Count; i++) { sb.Append(lines[i].Raw); sb.Append(newline); }
             string tmp = path + ".poe2opt.tmp";
-            File.WriteAllText(tmp, sb.ToString(), encoding);
-            if (File.Exists(path))
+            try
             {
-                var attr = File.GetAttributes(path);
-                if ((attr & FileAttributes.ReadOnly) != 0) File.SetAttributes(path, attr & ~FileAttributes.ReadOnly);
-                File.Replace(tmp, path, null);
+                File.WriteAllText(tmp, sb.ToString(), encoding);
+                if (File.Exists(path))
+                {
+                    var attr = File.GetAttributes(path);
+                    if ((attr & FileAttributes.ReadOnly) != 0) File.SetAttributes(path, attr & ~FileAttributes.ReadOnly);
+                    File.Replace(tmp, path, null);
+                }
+                else File.Move(tmp, path);
             }
-            else File.Move(tmp, path);
+            catch
+            {
+                try { if (File.Exists(tmp)) File.Delete(tmp); } catch { }
+                throw;
+            }
         }
     }
 }

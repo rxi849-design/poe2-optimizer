@@ -9,6 +9,7 @@ namespace Poe2Optimizer
 {
     public class PatchDriftInfo
     {
+        public Profile Profile = Profile.MaxFps;
         public string ProfileName = "";
         public int ChangedCount;
         public DateTime AppliedAt;
@@ -47,6 +48,7 @@ namespace Poe2Optimizer
                 try
                 {
                     s.BackupIni(r.Game.ConfigPath);
+                    if (LootFilterAuditor.IncludeInBackup) s.BackupFilters(r.Game.ConfigPath);
                     GameOptimizer.Apply(r.Game.ConfigPath, changes);
                     foreach (var c in changes)
                     {
@@ -83,6 +85,34 @@ namespace Poe2Optimizer
             return res;
         }
 
+        public static bool BackupFiltersOnly(string configPath, out string backupDir, out int count)
+        {
+            backupDir = "";
+            count = 0;
+            string srcDir = !string.IsNullOrEmpty(configPath) ? Path.GetDirectoryName(configPath) : null;
+            if (string.IsNullOrEmpty(srcDir) || !Directory.Exists(srcDir)) return false;
+            string[] files;
+            try { files = Directory.GetFiles(srcDir, "*.filter", SearchOption.TopDirectoryOnly); }
+            catch { return false; }
+            if (files.Length == 0) return false;
+            string stamp = "Filters_" + DateTime.Now.ToString("yyyy-MM-dd_HH-mm-ss");
+            string dir = Path.Combine(BackupSession.BackupsRoot, stamp);
+            int n = 2;
+            while (Directory.Exists(dir)) dir = Path.Combine(BackupSession.BackupsRoot, stamp + "_" + n++);
+            Directory.CreateDirectory(dir);
+            foreach (var f in files)
+            {
+                try
+                {
+                    File.Copy(f, Path.Combine(dir, Path.GetFileName(f)), true);
+                    count++;
+                }
+                catch { }
+            }
+            backupDir = dir;
+            return count > 0;
+        }
+
         static void SaveAppliedState(PlanOptions o, List<PlannedChange> changes)
         {
             try
@@ -112,7 +142,15 @@ namespace Poe2Optimizer
                     {
                         Profile pr;
                         string raw = ln.Substring(9).Trim();
-                        info.ProfileName = Enum.TryParse(raw, true, out pr) ? GameOptimizer.ProfileRu(pr) : raw;
+                        if (Enum.TryParse(raw, true, out pr))
+                        {
+                            info.Profile = pr;
+                            info.ProfileName = GameOptimizer.ProfileRu(pr);
+                        }
+                        else
+                        {
+                            info.ProfileName = raw;
+                        }
                         continue;
                     }
                     if (ln.StartsWith("#date="))

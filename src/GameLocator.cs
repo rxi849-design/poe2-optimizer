@@ -157,20 +157,8 @@ namespace Poe2Optimizer
                 catch { }
             }
 
-            // Кэш шейдеров NVIDIA DXCache (отдельный необязательный твик)
-            if (r.MainGpu != null && r.MainGpu.Vendor == Vendor.Nvidia)
-            {
-                try
-                {
-                    string nvDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), @"NVIDIA\DXCache");
-                    if (Directory.Exists(nvDir))
-                    {
-                        g.NvidiaCacheDir = nvDir;
-                        g.NvidiaCacheBytes = Util.DirSize(nvDir);
-                    }
-                }
-                catch { }
-            }
+            // Расширенный поиск кэша шейдеров видеокарты (NVIDIA / AMD / Intel)
+            Maintenance.ScanGpuCaches(r);
 
             g.IsRunning = IsGameRunning();
 
@@ -191,7 +179,18 @@ namespace Poe2Optimizer
         {
             foreach (var n in ProcessNames)
             {
-                try { if (Process.GetProcessesByName(n).Length > 0) return true; } catch { }
+                Process[] procs = null;
+                try
+                {
+                    procs = Process.GetProcessesByName(n);
+                    if (procs.Length > 0) return true;
+                }
+                catch { }
+                finally
+                {
+                    if (procs != null)
+                        foreach (var p in procs) { try { p.Dispose(); } catch { } }
+                }
             }
             return false;
         }

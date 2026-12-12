@@ -6,7 +6,7 @@ namespace Poe2Optimizer
     public enum Severity { Ok, Info, Warning, Critical }
     public enum Vendor { Unknown, Nvidia, Amd, Intel }
     public enum Bottleneck { Unknown, Gpu, Cpu, Vram, Ram, Thermal, Balanced }
-    public enum Profile { MaxFps, Balanced, Endgame, WeakPc }
+    public enum Profile { MaxFps, Balanced, Endgame, WeakPc, Vram8Gb, LaptopCool, Quality }
     public enum Lvl { Off, Low, Medium, High }
 
     public class Finding
@@ -57,6 +57,8 @@ namespace Poe2Optimizer
         public List<string> ShaderCacheDirs = new List<string>();
         public List<KeyValuePair<string, long>> ShaderCacheBreakdown = new List<KeyValuePair<string, long>>();
         public long ShaderCacheBytes;
+        public List<CacheEntry> GpuCacheEntries = new List<CacheEntry>();
+        public long GpuCacheBytes;
         public string NvidiaCacheDir;
         public long NvidiaCacheBytes;
         public bool IsRunning;
@@ -147,7 +149,83 @@ namespace Poe2Optimizer
         public string MonitorSummary = "";
         public MonitorSnapshot LastSnapshot;
 
+        // оценка железа, драйверы, обслуживание
+        public HardwareScore Score;
+        public DriverReport Drivers;
+        public MaintenanceInfo Maintenance;
+
         public void Add(Severity s, string cat, string text) { Findings.Add(new Finding(s, cat, text)); }
+    }
+
+    public class CacheEntry
+    {
+        public string Label = "";
+        public string Path = "";
+        public long Bytes;
+        public bool IsGameCache;
+    }
+
+    public class ComponentScore
+    {
+        public string Key = "";
+        public string Label = "";
+        public int Score;          // 0..100
+        public string Detail = "";
+        public string Hint = "";
+    }
+
+    public class HardwareScore
+    {
+        public int Overall;        // 0..100
+        public string Rank = "C";  // S, A, B, C, D
+        public string TargetKey = "";
+        public ComponentScore Cpu = new ComponentScore();
+        public ComponentScore Gpu = new ComponentScore();
+        public ComponentScore Vram = new ComponentScore();
+        public ComponentScore Ram = new ComponentScore();
+        public ComponentScore Storage = new ComponentScore();
+        public ComponentScore Weakest;
+        public List<ComponentScore> All = new List<ComponentScore>();
+    }
+
+    public class DriverItem
+    {
+        public string Category = "";
+        public string Name = "";
+        public string Version = "";
+        public DateTime? Date;
+        public int AgeDays = -1;
+        public Severity Status = Severity.Info;
+        public string StatusText = "";
+        public string DownloadUrl = "";
+        public string Note = "";
+    }
+
+    public class ShaderCacheLimitInfo
+    {
+        public bool Applicable;
+        public bool Known;
+        public bool Disabled;
+        public bool Unlimited;
+        public int LimitMB = -1;
+        public string Source = "";
+    }
+
+    public class DriverReport
+    {
+        public List<DriverItem> Items = new List<DriverItem>();
+        public ShaderCacheLimitInfo NvidiaCacheLimit = new ShaderCacheLimitInfo();
+        public int Warnings;
+        public int Criticals;
+    }
+
+    public class MaintenanceInfo
+    {
+        public List<string> LogFiles = new List<string>();
+        public long LogBytes;
+        public List<string> DumpFiles = new List<string>();
+        public long DumpBytes;
+        public long TotalBytes { get { return LogBytes + DumpBytes; } }
     }
 
     public class PlanOptions

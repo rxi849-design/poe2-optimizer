@@ -111,8 +111,8 @@ namespace Poe2Optimizer
         static void ReadNvidia(string smi, Sample s)
         {
             string fields = nvUseEventNames
-                ? "temperature.gpu,clocks.sm,power.draw,power.limit,clocks_event_reasons.hw_thermal_slowdown,clocks_event_reasons.sw_thermal_slowdown,clocks_event_reasons.sw_power_cap,utilization.gpu"
-                : "temperature.gpu,clocks.sm,power.draw,power.limit,clocks_throttle_reasons.hw_thermal_slowdown,clocks_throttle_reasons.sw_thermal_slowdown,clocks_throttle_reasons.sw_power_cap,utilization.gpu";
+                ? "temperature.gpu,clocks.sm,power.draw,power.limit,clocks_event_reasons.hw_thermal_slowdown,clocks_event_reasons.sw_thermal_slowdown,clocks_event_reasons.sw_power_cap,utilization.gpu,memory.used"
+                : "temperature.gpu,clocks.sm,power.draw,power.limit,clocks_throttle_reasons.hw_thermal_slowdown,clocks_throttle_reasons.sw_thermal_slowdown,clocks_throttle_reasons.sw_power_cap,utilization.gpu,memory.used";
             int ec;
             string o = Util.Run(smi, "--query-gpu=" + fields + " --format=csv,noheader,nounits", 5000, out ec);
             if ((ec != 0 || o.Contains("Field")) && !nvUseEventNames) { nvUseEventNames = true; ReadNvidia(smi, s); return; }
@@ -124,7 +124,12 @@ namespace Poe2Optimizer
             s.GpuThermalThrottle = Active(p[4]) || Active(p[5]);
             s.GpuPowerThrottle = Active(p[6]);
             double u = Num(p[7]);
-            if (u >= 0 && s.GpuUtil < 0) s.GpuUtil = u;
+            if (u >= 0 && (s.GpuUtil <= 0)) s.GpuUtil = u;
+            if (p.Length >= 9)
+            {
+                double mem = Num(p[8]);
+                if (mem >= 0 && s.VramMB <= 0) s.VramMB = mem;
+            }
         }
 
         static bool Active(string v) { return v.IndexOf("Active", StringComparison.OrdinalIgnoreCase) >= 0 && v.IndexOf("Not", StringComparison.OrdinalIgnoreCase) < 0; }
@@ -146,6 +151,7 @@ namespace Poe2Optimizer
             }
             var samples = new List<Sample>();
             var sw = System.Diagnostics.Stopwatch.StartNew();
+            bool overheatStop = false;
             try
             {
                 while (sw.Elapsed.TotalSeconds < seconds && !cancelled())
@@ -154,11 +160,18 @@ namespace Poe2Optimizer
                     var s = Sensors.Read(r, sw.Elapsed.TotalSeconds, false);
                     samples.Add(s);
                     if (onSample != null) onSample(s);
-                    if (s.ZoneTempC >= 98) { r.ThrottleSummary = Loc.F("mon.thr_stop", s.ZoneTempC.ToString("0")); break; }
+                    if (s.ZoneTempC >= 98)
+                    {
+                        overheatStop = true;
+                        r.ThrottleTested = true;
+                        r.CpuThrottleDetected = true;
+                        r.ThrottleSummary = Loc.F("mon.thr_stop", s.ZoneTempC.ToString("0"));
+                        break;
+                    }
                 }
             }
             finally { stop = true; foreach (var t in threads) t.Join(2000); }
-            Analyze(r, samples, cancelled());
+            if (!overheatStop) Analyze(r, samples, cancelled());
         }
 
         static void Burn()
@@ -171,6 +184,7 @@ namespace Poe2Optimizer
         static void Analyze(SystemReport r, List<Sample> samples, bool cancelled)
         {
             r.ThrottleTested = true;
+            r.CpuThrottleDetected = false;
             var perf = samples.Where(x => x.EffMHz > 0).Select(x => x.EffMHz).ToList();
             if (perf.Count < 15)
             {
@@ -178,6 +192,7 @@ namespace Poe2Optimizer
                 return;
             }
             double peak = perf.Skip(1).Take(8).Average();
+            if (peak <= 0) { r.ThrottleSummary = Loc.T("mon.thr_nodata"); return; }
             double sustained = perf.Skip(Math.Max(0, perf.Count - Math.Min(20, perf.Count / 2))).Average();
             double min = perf.Skip(2).Min();
             double drop = (peak - sustained) / peak * 100;
@@ -308,16 +323,19 @@ namespace Poe2Optimizer
             double tempMax = mx(s.Select(x => x.GpuTemp));
             double thermalShare = s.Count(x => x.GpuThermalThrottle) / (double)s.Count;
             double passiveShare = s.Count(x => x.PassiveLimit >= 0 && x.PassiveLimit < 100) / (double)s.Count;
-            long vramTotal = r.MainGpu.VramMB;
+            long vramTotal = r.MainGpu != null ? r.MainGpu.VramMB : 0;
+            Vendor gpuVendor = r.MainGpu != null ? r.MainGpu.Vendor : Vendor.Unknown;
+            double spanSec = s.Count >= 2 ? Math.Max(0, s[s.Count - 1].Time - s[0].Time) : s.Count * 2.0;
+            if (spanSec <= 0) spanSec = s.Count * 2.0;
 
-            sb.AppendFormat(CultureInfo.InvariantCulture, Loc.T("mon.s_cnt"), s.Count, s.Count * 2 / 60.0);
+            sb.AppendFormat(CultureInfo.InvariantCulture, Loc.T("mon.s_cnt"), s.Count, spanSec / 60.0);
             sb.AppendFormat(CultureInfo.InvariantCulture, Loc.T("mon.s_gpu"), gpu, gpuP90, tempMax > 0 ? Loc.F("mon.s_gtemp", tempMax.ToString("0")) : "");
             sb.AppendFormat(CultureInfo.InvariantCulture, Loc.T("mon.s_cpu"), cpu, core);
             if (vramMax >= 0) sb.AppendFormat(CultureInfo.InvariantCulture, Loc.T("mon.s_vram"), vramMax, vramTotal);
             if (ramMin >= 0) sb.AppendFormat(CultureInfo.InvariantCulture, Loc.T("mon.s_ram"), ramMin);
 
             Bottleneck b;
-            if (thermalShare > 0.1 || passiveShare > 0.1 || (r.MainGpu.Vendor == Vendor.Nvidia && tempMax >= 87))
+            if (thermalShare > 0.1 || passiveShare > 0.1 || (gpuVendor == Vendor.Nvidia && tempMax >= 87))
             {
                 b = Bottleneck.Thermal;
                 sb.Append(Loc.T("mon.v_therm"));

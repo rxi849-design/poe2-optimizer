@@ -27,6 +27,9 @@ namespace Poe2Optimizer
             Step(progress, Loc.T("sc.win")); ScanWindows(r);
             Step(progress, Loc.T("sc.bg")); ScanBackground(r);
             Step(progress, Loc.T("sc.game")); GameLocator.Locate(r);
+            r.Maintenance = Maintenance.Scan(r);
+            r.Drivers = DriverChecker.Scan(r);
+            r.Score = HardwareScorer.Evaluate(r);
             Step(progress, Loc.T("sc.an")); Advisor.Analyze(r);
             Step(progress, Loc.T("st.ready"));
             return r;
@@ -137,14 +140,15 @@ namespace Poe2Optimizer
             // NVIDIA RTX 50
             "rtx 5090", 330, "rtx 5080", 250, "rtx 5070 ti", 215, "rtx 5070", 175, "rtx 5060 ti", 140, "rtx 5060", 120, "rtx 5050", 95,
             // RTX 40
-            "rtx 4090", 300, "rtx 4080", 230, "rtx 4070 ti", 190, "rtx 4070 super", 175, "rtx 4070", 160, "rtx 4060 ti", 130, "rtx 4060", 110, "rtx 4050", 85,
+            "rtx 4090", 300, "rtx 4080 super", 238, "rtx 4080", 230, "rtx 4070 ti super", 205, "rtx 4070 ti", 190, "rtx 4070 super", 175, "rtx 4070", 160, "rtx 4060 ti", 130, "rtx 4060", 110, "rtx 4050", 85,
             // RTX 30
             "rtx 3090", 190, "rtx 3080 ti", 180, "rtx 3080", 170, "rtx 3070 ti", 145, "rtx 3070", 135, "rtx 3060 ti", 120, "rtx 3060", 100, "rtx 3050", 70,
             // RTX 20
             "rtx 2080 ti", 140, "rtx 2080", 120, "rtx 2070", 105, "rtx 2060", 85,
             // GTX
             "gtx 1660", 65, "gtx 1650", 45, "gtx 1080 ti", 100, "gtx 1080", 80, "gtx 1070", 70, "gtx 1060", 50, "gtx 1050", 30,
-            "gtx 980", 45, "gtx 970", 40, "gtx 960", 28, "gtx 950", 22, "mx", 15,
+            "gtx 980", 45, "gtx 970", 40, "gtx 960", 28, "gtx 950", 22,
+            "mx570", 38, "mx550", 28, "mx450", 26, "mx350", 20, "mx330", 16, "mx250", 16, "mx230", 14, "mx150", 15, "mx130", 12, "mx110", 10,
             // AMD
             "rx 9070 xt", 220, "rx 9070", 190, "rx 9060 xt", 130, "rx 9060", 110,
             "rx 7900 xtx", 250, "rx 7900 xt", 215, "rx 7900 gre", 175, "rx 7800 xt", 170, "rx 7700 xt", 145, "rx 7600", 105,
@@ -320,7 +324,8 @@ namespace Poe2Optimizer
 
             int type = r.Ram[0].SmbiosType;
             r.RamType = type == 34 ? "DDR5" : type == 26 ? "DDR4" : type == 24 ? "DDR3" : type == 35 ? "LPDDR5" : type == 30 ? "LPDDR4" : type == 36 ? "LPDDR5X" : "DDR?";
-            r.RamConfigured = r.Ram.Min(x => x.ConfiguredSpeed);
+            var validCfg = r.Ram.Where(x => x.ConfiguredSpeed > 0).ToList();
+            r.RamConfigured = validCfg.Count > 0 ? validCfg.Min(x => x.ConfiguredSpeed) : 0;
             r.RamRated = r.Ram.Max(x => x.RatedSpeed);
 
             int partSpeed = 0;
@@ -349,11 +354,11 @@ namespace Poe2Optimizer
                 int v = int.Parse(m.Groups[1].Value);
                 if (v >= lo && v <= hi && v % 100 == 0 || (v >= lo && v <= hi && (v % 100 == 33 || v % 100 == 66))) best = Math.Max(best, v);
             }
-            // Kingston Fury: KF436C16..., KF560C36...
+            // Kingston Fury: KF436C16... -> 3600, KF560C36... -> 6000
             var k = Regex.Match(pn, "^KF(\\d)(\\d{2})C", RegexOptions.IgnoreCase);
             if (best == 0 && k.Success)
             {
-                int v = int.Parse(k.Groups[1].Value + k.Groups[2].Value) * 100;
+                int v = int.Parse(k.Groups[2].Value) * 100;
                 if (v >= lo && v <= hi) best = v;
             }
             return best;

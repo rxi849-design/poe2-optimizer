@@ -29,9 +29,14 @@ namespace Poe2Optimizer
             var list = new List<ManagementBaseObject>();
             try
             {
-                var s = new ManagementObjectSearcher(scope, query);
-                s.Options.Timeout = TimeSpan.FromSeconds(15);
-                foreach (ManagementBaseObject o in s.Get()) list.Add(o);
+                using (var s = new ManagementObjectSearcher(scope, query))
+                {
+                    s.Options.Timeout = TimeSpan.FromSeconds(15);
+                    using (var col = s.Get())
+                    {
+                        foreach (ManagementBaseObject o in col) list.Add(o);
+                    }
+                }
             }
             catch { }
             return list;
@@ -164,15 +169,24 @@ namespace Poe2Optimizer
         public static long DirSize(string dir)
         {
             long total = 0;
-            try
-            {
-                foreach (var f in Directory.EnumerateFiles(dir, "*", SearchOption.AllDirectories))
-                {
-                    try { total += new FileInfo(f).Length; } catch { }
-                }
-            }
-            catch { }
+            if (string.IsNullOrEmpty(dir) || !Directory.Exists(dir)) return 0;
+            DirSizeRec(dir, ref total);
             return total;
+        }
+
+        static void DirSizeRec(string dir, ref long total)
+        {
+            string[] files;
+            try { files = Directory.GetFiles(dir); }
+            catch { return; }
+            foreach (var f in files)
+            {
+                try { total += new FileInfo(f).Length; } catch { }
+            }
+            string[] dirs;
+            try { dirs = Directory.GetDirectories(dir); }
+            catch { return; }
+            foreach (var sub in dirs) DirSizeRec(sub, ref total);
         }
 
         public static string Bytes(long b)

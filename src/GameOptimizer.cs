@@ -54,11 +54,26 @@ namespace Poe2Optimizer
         {
             switch (p)
             {
+                case Profile.Vram8Gb: return Loc.T("prof.vram8");
                 case Profile.Balanced: return Loc.T("prof.bal");
+                case Profile.LaptopCool: return Loc.T("prof.laptop");
                 case Profile.Endgame: return Loc.T("prof.end");
+                case Profile.Quality: return Loc.T("prof.qual");
                 case Profile.WeakPc: return Loc.T("prof.weak");
                 default: return Loc.T("prof.max_full");
             }
+        }
+
+        /// <summary>Подбирает стартовый рекомендуемый профиль по результатам сканирования железа.</summary>
+        public static Profile RecommendProfile(SystemReport r)
+        {
+            if (r == null || r.MainGpu == null) return Profile.MaxFps;
+            var g = r.MainGpu;
+            if (r.IsLaptop || g.IsLaptopGpu) return Profile.LaptopCool;
+            if (g.IsIntegrated || g.Tier <= 1 || (g.VramMB > 0 && g.VramMB < 5500)) return Profile.WeakPc;
+            if (g.VramMB >= 5500 && g.VramMB <= 8500) return Profile.Vram8Gb;
+            if (g.Tier >= 4 && g.VramMB >= 11500) return Profile.Balanced;
+            return Profile.MaxFps;
         }
 
         public static Plan BuildPlan(SystemReport r, PlanOptions o)
@@ -74,10 +89,13 @@ namespace Poe2Optimizer
 
             var g = r.MainGpu;
             int R = r.Display.Refresh;
-            bool anti = o.AntiThrottle || r.CpuThrottleDetected || r.LastBottleneck == Bottleneck.Thermal;
+            bool vram8 = o.Profile == Profile.Vram8Gb;
+            bool laptop = o.Profile == Profile.LaptopCool;
             bool balanced = o.Profile == Profile.Balanced;
+            bool quality = o.Profile == Profile.Quality;
             bool endgame = o.Profile == Profile.Endgame;
             bool weakPc = o.Profile == Profile.WeakPc;
+            bool anti = o.AntiThrottle || laptop || r.CpuThrottleDetected || r.LastBottleneck == Bottleneck.Thermal;
             bool cleanScreen = o.CleanScreen || endgame || weakPc;
 
             // Effective GPU tier
@@ -87,7 +105,12 @@ namespace Poe2Optimizer
             if (r.LastBottleneck == Bottleneck.Gpu) gpu -= 1;
             if (anti) gpu -= 1;
             gpu = Clamp(gpu, 1, 5);
-            int q = weakPc ? 1 : endgame ? Math.Max(1, gpu - 2) : balanced ? gpu + 1 : Math.Max(1, gpu - 1);
+            int q = weakPc ? 1
+                  : endgame ? Math.Max(1, gpu - 2)
+                  : vram8 ? Math.Min(3, Math.Max(1, gpu - 1))
+                  : quality ? Math.Min(6, gpu + 2)
+                  : balanced ? Math.Min(6, gpu + 1)
+                  : Math.Max(1, gpu - 1);
             bool cpuWeak = weakPc || endgame || r.CpuTier <= 2 || r.LastBottleneck == Bottleneck.Cpu;
 
             // FPS cap
@@ -115,34 +138,43 @@ namespace Poe2Optimizer
             // Textures by VRAM
             long vram = g.VramMB;
             Lvl tex;
-            if (weakPc || g.IsIntegrated || vram < 4000) tex = Lvl.Low;
+            if (weakPc || g.IsIntegrated || (vram > 0 && vram < 4000)) tex = Lvl.Low;
+            else if (vram8) tex = Lvl.Medium;
             else if (vram < 7000) tex = Lvl.Medium;
-            else if (vram < 11000) tex = (balanced && r.Display.Width <= 2560) ? Lvl.High : Lvl.Medium;
+            else if (vram < 11000) tex = ((balanced || quality) && r.Display.Width <= 2560) ? Lvl.High : Lvl.Medium;
             else tex = endgame ? Lvl.Medium : Lvl.High;
             if (r.LastBottleneck == Bottleneck.Vram && tex > Lvl.Low) tex = tex - 1;
 
             // Quality tiers (1..6)
             Lvl shadows = Pick(q, Lvl.Off, Lvl.Low, Lvl.Low, Lvl.Medium, Lvl.High, Lvl.High);
-            if (cpuWeak && shadows > Lvl.Low) shadows = Lvl.Low;
+            if ((cpuWeak || vram8 || laptop) && shadows > Lvl.Low) shadows = Lvl.Low;
             Lvl gi = Pick(q, Lvl.Off, Lvl.Off, Lvl.Off, Lvl.Low, Lvl.Medium, Lvl.High);
+            if (vram8 || laptop) gi = Lvl.Off;
             Lvl lights = Pick(q, Lvl.Low, Lvl.Low, Lvl.Low, Lvl.Medium, Lvl.High, Lvl.High);
             Lvl ssFx = Pick(q, Lvl.Off, Lvl.Off, Lvl.Low, Lvl.Low, Lvl.Medium, Lvl.High);
             Lvl ssRes = Pick(q, Lvl.Off, Lvl.Off, Lvl.Low, Lvl.Low, Lvl.Medium, Lvl.High);
             Lvl aa = Pick(q, Lvl.Off, Lvl.Off, Lvl.Low, Lvl.Low, Lvl.Medium, Lvl.High);
             Lvl water = Pick(q, Lvl.Low, Lvl.Low, Lvl.Low, Lvl.Medium, Lvl.High, Lvl.High);
             Lvl ao = Pick(q, Lvl.Off, Lvl.Off, Lvl.Off, Lvl.Low, Lvl.Medium, Lvl.High);
-            bool bloom = q >= 4 && !cleanScreen;
-            bool dof = balanced && q >= 6;
+            if (vram8) ao = Lvl.Off;
+            bool bloom = (quality || q >= 4) && !cleanScreen;
+            bool dof = (balanced || quality) && q >= 6;
             bool timeFx = !cleanScreen;
             if (cleanScreen)
             {
                 ssFx = Lvl.Off;
                 ssRes = Lvl.Off;
             }
-            bool dynRes = weakPc || endgame || g.Tier - (r.Display.Width >= 3800 ? 1 : 0) <= 3 || r.LastBottleneck == Bottleneck.Gpu || (anti && g.Tier <= 3);
+            bool dynRes = quality
+                ? (g.Tier <= 2 || (r.Display.Width >= 3800 && g.Tier <= 3) || r.LastBottleneck == Bottleneck.Gpu)
+                : (weakPc || endgame || g.Tier - (r.Display.Width >= 3800 ? 1 : 0) <= 3 || r.LastBottleneck == Bottleneck.Gpu || (anti && g.Tier <= 3));
             int targetFps = weakPc ? Math.Min(cap, 60) : Math.Min(cap, g.Tier <= 2 ? 60 : g.Tier == 3 ? 90 : 120);
-            bool culling = cleanScreen || !balanced || r.CpuTier <= 3 || r.LastBottleneck == Bottleneck.Cpu;
-            bool cutChannels = weakPc || endgame || !balanced || r.CpuTier <= 3 || r.LastBottleneck == Bottleneck.Cpu;
+            bool culling = quality
+                ? (cleanScreen || r.CpuTier <= 2 || r.LastBottleneck == Bottleneck.Cpu)
+                : (cleanScreen || vram8 || laptop || !balanced || r.CpuTier <= 3 || r.LastBottleneck == Bottleneck.Cpu);
+            bool cutChannels = quality
+                ? (r.CpuTier <= 2 || r.LastBottleneck == Bottleneck.Cpu)
+                : (weakPc || endgame || laptop || !balanced || r.CpuTier <= 3 || r.LastBottleneck == Bottleneck.Cpu);
             bool muteSfx = o.MuteSfxCpu || weakPc;
 
             string impLat = Loc.T("imp.lat");
@@ -211,7 +243,7 @@ namespace Poe2Optimizer
             else if (endgame || r.Display.Width >= 3800) upMode = Loc.T("go.up_bal");
             else upMode = Loc.T("go.up_qual");
 
-            bool wantUpscale = weakPc || endgame || r.LastBottleneck == Bottleneck.Gpu || (r.Display.Width >= 2560 && g.Tier <= 4) || r.Display.Width >= 3800 || g.Tier <= 2;
+            bool wantUpscale = weakPc || endgame || vram8 || r.LastBottleneck == Bottleneck.Gpu || (r.Display.Width >= 2560 && g.Tier <= 4) || r.Display.Width >= 3800 || g.Tier <= 2;
             if (wantUpscale)
             {
                 if (g.Vendor == Vendor.Nvidia && g.Name.ToUpperInvariant().Contains("RTX")) upscale = "DLSS — " + upMode;

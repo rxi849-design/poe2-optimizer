@@ -38,7 +38,11 @@ namespace Poe2Optimizer
         public static BackupSession Create()
         {
             var s = new BackupSession();
-            s.Dir = System.IO.Path.Combine(BackupsRoot, DateTime.Now.ToString("yyyy-MM-dd_HH-mm-ss"));
+            string stamp = DateTime.Now.ToString("yyyy-MM-dd_HH-mm-ss");
+            string dir = System.IO.Path.Combine(BackupsRoot, stamp);
+            int n = 2;
+            while (Directory.Exists(dir)) dir = System.IO.Path.Combine(BackupsRoot, stamp + "_" + n++);
+            s.Dir = dir;
             Directory.CreateDirectory(s.Dir);
             return s;
         }
@@ -52,6 +56,30 @@ namespace Poe2Optimizer
             Directory.CreateDirectory(OriginalDir);
             string orig = System.IO.Path.Combine(OriginalDir, System.IO.Path.GetFileName(path));
             if (!File.Exists(orig)) File.Copy(path, orig, false);
+        }
+
+        public int BackupFilters(string configPath)
+        {
+            string srcDir = !string.IsNullOrEmpty(configPath) ? System.IO.Path.GetDirectoryName(configPath) : null;
+            if (string.IsNullOrEmpty(srcDir) || !Directory.Exists(srcDir)) return 0;
+            string[] files;
+            try { files = Directory.GetFiles(srcDir, "*.filter", SearchOption.TopDirectoryOnly); }
+            catch { return 0; }
+            if (files.Length == 0) return 0;
+            string dstDir = System.IO.Path.Combine(Dir, "Filters");
+            Directory.CreateDirectory(dstDir);
+            int copied = 0;
+            foreach (var f in files)
+            {
+                try
+                {
+                    File.Copy(f, System.IO.Path.Combine(dstDir, System.IO.Path.GetFileName(f)), true);
+                    copied++;
+                }
+                catch { }
+            }
+            if (copied > 0) Log.Add("Лут-фильтры (.filter): скопировано " + copied + " шт. → Filters\\");
+            return copied;
         }
 
         public void SetReg(RegistryHive hive, string path, string name, object value, RegistryValueKind kind)
@@ -166,6 +194,8 @@ namespace Poe2Optimizer
                 sb.AppendLine("$src = Join-Path $PSScriptRoot " + PsStr(iniFileName));
                 sb.AppendLine("$dst = " + PsStr(iniTarget));
                 sb.AppendLine("if (Test-Path -LiteralPath $src) { if (Test-Path -LiteralPath $dst) { Set-ItemProperty -LiteralPath $dst -Name IsReadOnly -Value $false -ErrorAction SilentlyContinue }; New-Item -ItemType Directory -Force -Path (Split-Path -Parent $dst) | Out-Null; Copy-Item -LiteralPath $src -Destination $dst -Force; Write-Host '  конфиг восстановлен' }");
+                sb.AppendLine("$fltSrc = Join-Path $PSScriptRoot 'Filters'");
+                sb.AppendLine("if (Test-Path -LiteralPath $fltSrc) { $fltDst = Split-Path -Parent $dst; New-Item -ItemType Directory -Force -Path $fltDst | Out-Null; Copy-Item -Path (Join-Path $fltSrc '*.filter') -Destination $fltDst -Force -ErrorAction SilentlyContinue; Write-Host '  лут-фильтры восстановлены' }");
             }
             if (reg.Count > 0)
             {

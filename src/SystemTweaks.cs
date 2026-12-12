@@ -204,7 +204,7 @@ namespace Poe2Optimizer
                 string cur = Util.RegRead(RegistryHive.CurrentUser, @"Software\Microsoft\DirectX\UserGpuPreferences", "DirectXUserGlobalSettings") as string ?? "";
                 string nv;
                 if (Regex.IsMatch(cur, "SwapEffectUpgradeEnable=\\d;")) nv = Regex.Replace(cur, "SwapEffectUpgradeEnable=\\d;", "SwapEffectUpgradeEnable=1;");
-                else nv = cur + "SwapEffectUpgradeEnable=1;";
+                else nv = (cur.Length > 0 && !cur.EndsWith(";") ? cur + ";" : cur) + "SwapEffectUpgradeEnable=1;";
                 if (nv != cur) s.SetReg(RegistryHive.CurrentUser, @"Software\Microsoft\DirectX\UserGpuPreferences", "DirectXUserGlobalSettings", nv, RegistryValueKind.String);
             };
             list.Add(t7);

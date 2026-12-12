@@ -172,10 +172,7 @@ namespace Poe2Optimizer
                 total += sz;
             }
             g.ShaderCacheBytes = total;
-            if (!string.IsNullOrEmpty(g.NvidiaCacheDir) && Directory.Exists(g.NvidiaCacheDir))
-                g.NvidiaCacheBytes = Util.DirSize(g.NvidiaCacheDir);
-            else
-                g.NvidiaCacheBytes = 0;
+            Maintenance.ScanGpuCaches(r);
         }
 
         public static string ButtonLabel(AutoCacheSettings s)
@@ -285,22 +282,11 @@ namespace Poe2Optimizer
                 return res;
             }
 
-            long freedPoe;
+            long freedTotal;
             List<string> errs;
-            Engine.ClearShaderCache(r, out freedPoe, out errs);
-            res.FreedBytes += freedPoe;
+            Maintenance.ClearAllSafeCaches(r, s.IncludeNvidia, out freedTotal, out errs);
+            res.FreedBytes += freedTotal;
             res.Warnings.AddRange(errs);
-
-            if (s.IncludeNvidia && !string.IsNullOrEmpty(r.Game.NvidiaCacheDir) && Directory.Exists(r.Game.NvidiaCacheDir))
-            {
-                long freedNv;
-                int failedNv;
-                Util.ClearDirContents(r.Game.NvidiaCacheDir, out freedNv, out failedNv);
-                res.FreedBytes += freedNv;
-                r.Game.NvidiaCacheBytes = Util.DirSize(r.Game.NvidiaCacheDir);
-                if (failedNv > 0)
-                    res.Warnings.Add(Loc.F("eng.skip_busy", "NVIDIA DXCache", Loc.Plural(failedNv, "pl.busy")));
-            }
 
             string stamp = ComputeGameStamp(r);
             if (!string.IsNullOrEmpty(stamp)) s.LastGameStamp = stamp;

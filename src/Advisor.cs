@@ -96,6 +96,33 @@ namespace Poe2Optimizer
             if (g.Vendor == Vendor.Nvidia) r.Add(Severity.Info, GPU, Loc.T("a.v_nv"));
             if (g.Vendor == Vendor.Amd) r.Add(Severity.Info, GPU, Loc.T("a.v_amd"));
             if (g.Vendor == Vendor.Intel && !g.IsIntegrated) r.Add(Severity.Info, GPU, Loc.T("a.v_arc"));
+            if (r.Drivers != null && r.Drivers.NvidiaCacheLimit != null && r.Drivers.NvidiaCacheLimit.Applicable)
+            {
+                var lim = r.Drivers.NvidiaCacheLimit;
+                long nvBytes = gm.GpuCacheBytes > 0 ? gm.GpuCacheBytes : gm.NvidiaCacheBytes;
+                if (lim.Disabled) r.Add(Severity.Critical, GPU, Loc.T("a.nv_lim_off"));
+                else if (lim.Unlimited) r.Add(Severity.Ok, GPU, Loc.F("a.nv_lim_ok", Loc.T("drv.lim_unlim")));
+                else if (lim.Known && lim.LimitMB > 0)
+                    r.Add(lim.LimitMB < 5120 ? Severity.Warning : Severity.Ok, GPU,
+                        Loc.F(lim.LimitMB < 5120 ? "a.nv_lim_low" : "a.nv_lim_ok", Util.Bytes(lim.LimitMB * 1048576L)));
+                else
+                {
+                    long maxNvDir = 0;
+                    foreach (var ce in gm.GpuCacheEntries)
+                        if (ce.Label.StartsWith("NVIDIA", StringComparison.OrdinalIgnoreCase) && ce.Bytes > maxNvDir) maxNvDir = ce.Bytes;
+                    if (maxNvDir == 0) maxNvDir = nvBytes;
+                    if (maxNvDir >= (long)(3.3 * 1024 * 1024 * 1024) && maxNvDir <= (long)(4.5 * 1024 * 1024 * 1024))
+                        r.Add(Severity.Warning, GPU, Loc.F("a.nv_lim_near", Util.Bytes(maxNvDir)));
+                }
+            }
+            if (r.Drivers != null)
+            {
+                foreach (var it in r.Drivers.Items)
+                    if ((it.Category == "API" || it.Category == "Runtime") && (it.Status == Severity.Warning || it.Status == Severity.Critical))
+                        r.Add(it.Status, WIN, Loc.F("a.rt_miss", it.Name));
+            }
+            if (r.Maintenance != null && (r.Maintenance.TotalBytes >= 50L * 1024 * 1024 || r.Maintenance.DumpFiles.Count > 0))
+                r.Add(Severity.Info, GAME, Loc.F("a.logs_big", Util.Bytes(r.Maintenance.TotalBytes)));
 
             // RAM
             int sticks = r.Ram.Count;

@@ -29,6 +29,7 @@ namespace Poe2Optimizer
             Step(progress, Loc.T("sc.game")); GameLocator.Locate(r);
             r.Maintenance = Maintenance.Scan(r);
             r.Drivers = DriverChecker.Scan(r);
+            r.ArchMatch = HardwareDb.Match(r);
             r.Score = HardwareScorer.Evaluate(r);
             Step(progress, Loc.T("sc.an")); Advisor.Analyze(r);
             Step(progress, Loc.T("st.ready"));
@@ -84,7 +85,7 @@ namespace Poe2Optimizer
             else if ((m = Regex.Match(n, @"i[3579]-(\d{4,5})([A-Z]*)", RegexOptions.IgnoreCase)).Success)
             {
                 string d = m.Groups[1].Value;
-                int gen = d.Length == 5 ? int.Parse(d.Substring(0, 2)) : int.Parse(d.Substring(0, 1));
+                int gen = (d.Length == 5 || (d.Length == 4 && d[0] == '1')) ? int.Parse(d.Substring(0, 2)) : int.Parse(d.Substring(0, 1));
                 int[] table = { 30, 30, 30, 30, 30, 38, 38, 42, 52, 52, 56, 64, 80, 88, 90 };
                 perCore = gen < table.Length ? table[gen] : 90;
                 MobileSuffix(r, m.Groups[2].Value);
@@ -142,12 +143,12 @@ namespace Poe2Optimizer
             // RTX 40
             "rtx 4090", 300, "rtx 4080 super", 238, "rtx 4080", 230, "rtx 4070 ti super", 205, "rtx 4070 ti", 190, "rtx 4070 super", 175, "rtx 4070", 160, "rtx 4060 ti", 130, "rtx 4060", 110, "rtx 4050", 85,
             // RTX 30
-            "rtx 3090", 190, "rtx 3080 ti", 180, "rtx 3080", 170, "rtx 3070 ti", 145, "rtx 3070", 135, "rtx 3060 ti", 120, "rtx 3060", 100, "rtx 3050", 70,
+            "rtx 3090 ti", 200, "rtx 3090", 190, "rtx 3080 ti", 180, "rtx 3080", 170, "rtx 3070 ti", 145, "rtx 3070", 135, "rtx 3060 ti", 120, "rtx 3060", 100, "rtx 3050", 70,
             // RTX 20
-            "rtx 2080 ti", 140, "rtx 2080", 120, "rtx 2070", 105, "rtx 2060", 85,
+            "rtx 2080 ti", 140, "rtx 2080 super", 128, "rtx 2080", 120, "rtx 2070 super", 115, "rtx 2070", 105, "rtx 2060 super", 96, "rtx 2060", 85,
             // GTX
-            "gtx 1660", 65, "gtx 1650", 45, "gtx 1080 ti", 100, "gtx 1080", 80, "gtx 1070", 70, "gtx 1060", 50, "gtx 1050", 30,
-            "gtx 980", 45, "gtx 970", 40, "gtx 960", 28, "gtx 950", 22,
+            "gtx 1660 ti", 70, "gtx 1660 super", 68, "gtx 1660", 62, "gtx 1650 super", 55, "gtx 1650", 45, "gtx 1080 ti", 100, "gtx 1080", 80, "gtx 1070 ti", 76, "gtx 1070", 70, "gtx 1060", 50, "gtx 1050 ti", 34, "gtx 1050", 28,
+            "gtx 980 ti", 60, "gtx 980", 45, "gtx 970", 40, "gtx 960", 28, "gtx 950", 22, "gtx 750 ti", 18, "gtx 750", 15,
             "mx570", 38, "mx550", 28, "mx450", 26, "mx350", 20, "mx330", 16, "mx250", 16, "mx230", 14, "mx150", 15, "mx130", 12, "mx110", 10,
             // AMD
             "rx 9070 xt", 220, "rx 9070", 190, "rx 9060 xt", 130, "rx 9060", 110,

@@ -69,16 +69,12 @@ namespace Poe2Optimizer
             }
         }
 
-        /// <summary>Подбирает стартовый рекомендуемый профиль по результатам сканирования железа.</summary>
+        /// <summary>Подбирает стартовый рекомендуемый профиль по архитектурной базе CPU/GPU.</summary>
         public static Profile RecommendProfile(SystemReport r)
         {
             if (r == null || r.MainGpu == null) return Profile.MaxFps;
-            var g = r.MainGpu;
-            if (r.IsLaptop || g.IsLaptopGpu) return Profile.LaptopCool;
-            if (g.IsIntegrated || g.Tier <= 1 || (g.VramMB > 0 && g.VramMB < 5500)) return Profile.WeakPc;
-            if (g.VramMB >= 5500 && g.VramMB <= 8500) return Profile.Vram8Gb;
-            if (g.Tier >= 4 && g.VramMB >= 11500) return Profile.Balanced;
-            return Profile.MaxFps;
+            var arch = r.ArchMatch ?? HardwareDb.Match(r);
+            return arch.RecommendedProfile;
         }
 
         public static Plan BuildPlan(SystemReport r, PlanOptions o)
@@ -133,25 +129,18 @@ namespace Poe2Optimizer
             plan.FpsCap = cap;
             int bgCap = (anti || weakPc || ultraPerf) ? 15 : 30;
 
-            // Renderer
-            string renderer;
-            string rendReason;
-            bool oldGpu = !g.IsIntegrated && (g.PerfIndex < 30 || (g.VramMB > 0 && g.VramMB < 2500));
-            if (oldGpu || (g.IsIntegrated && g.Vendor == Vendor.Intel)) { renderer = "DirectX11"; rendReason = Loc.T("go.rend.r_old"); }
-            else if (g.Vendor == Vendor.Amd) { renderer = "Vulkan"; rendReason = Loc.T("go.rend.r_amd"); }
-            else { renderer = "DirectX12"; rendReason = Loc.T("go.rend.r_mod"); }
+            // Renderer (architecture-aware via HardwareDb)
+            var arch = r.ArchMatch ?? HardwareDb.Match(r);
+            string renderer = arch.PreferredRenderer;
+            string rendReason = renderer == "DirectX11" ? Loc.T("go.rend.r_old")
+                              : renderer == "Vulkan" ? Loc.T("go.rend.r_amd")
+                              : Loc.T("go.rend.r_mod");
             plan.Renderer = renderer;
 
-            // Textures by VRAM (6 GB cards like GTX 1660 Super drop to Low in FPS-focused presets to avoid PCIe spill in dense packs)
+            // Textures by VRAM & GPU architecture (strong GPUs with 11+ GB VRAM are NOT needlessly dropped to Low)
             long vram = g.VramMB;
-            Lvl tex;
-            if (ultraPerf || weakPc || g.IsIntegrated || (vram > 0 && vram < 4000)) tex = Lvl.Low;
-            else if (vram > 0 && vram < 6800 && (endgame || o.Profile == Profile.MaxFps)) tex = Lvl.Low;
-            else if (vram8) tex = Lvl.Medium;
-            else if (vram < 7000) tex = Lvl.Medium;
-            else if (vram < 11000) tex = ((balanced || quality) && r.Display.Width <= 2560) ? Lvl.High : Lvl.Medium;
-            else tex = endgame ? Lvl.Medium : Lvl.High;
-            if (r.LastBottleneck == Bottleneck.Vram && tex > Lvl.Low) tex = tex - 1;
+            string texReasonKey;
+            Lvl tex = HardwareDb.PickTextureLevel(r, arch.Gpu, o.Profile, out texReasonKey);
 
             // Quality tiers (1..6)
             Lvl shadows = Pick(q, Lvl.Off, Lvl.Low, Lvl.Low, Lvl.Medium, Lvl.High, Lvl.High);
@@ -226,7 +215,8 @@ namespace Poe2Optimizer
             AddLevel(plan, ini, Loc.T("go.lights.t"), K_Lights, lights, "GPU ↓↓", Loc.T("go.lights.r"));
             AddLevel(plan, ini, Loc.T("go.ssfx.t"), K_ScreenSpace, ssFx, "GPU ↓↓", Loc.T("go.ssfx.r"), true, true);
             AddLevel(plan, ini, Loc.T("go.ssres.t"), K_ScreenSpaceRes, ssRes, "GPU ↓↓", Loc.T("go.ssres.r"), true, true);
-            AddLevel(plan, ini, Loc.T("go.tex.t"), K_Textures, tex, "VRAM ↓↓↓", Loc.F("go.tex.r", vram > 0 ? Util.Bytes(vram * 1024L * 1024) : "?"), false);
+            AddLevel(plan, ini, Loc.T("go.tex.t"), K_Textures, tex, "VRAM ↓↓↓",
+                Loc.F("go.tex.r", vram > 0 ? Util.Bytes(vram * 1024L * 1024) : "?") + " (" + arch.Gpu.Family + ": " + Loc.T(texReasonKey) + ")", false);
             AddLevel(plan, ini, Loc.T("go.aa.t"), K_AA, aa, "GPU ↓", Loc.T("go.aa.r"), true, true);
             AddLevel(plan, ini, Loc.T("go.water.t"), K_Water, water, "GPU ↓", Loc.T("go.water.r"));
             AddLevel(plan, ini, Loc.T("go.ao.t"), K_AO, ao, "GPU ↓↓", Loc.T("go.ao.r"), true, true);

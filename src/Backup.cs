@@ -21,6 +21,16 @@ namespace Poe2Optimizer
 
     public class BoostEntry { public string Scheme = ""; public int Ac = -1, Dc = -1; public string Id { get { return "BOOST|" + Scheme; } } }
 
+    public class PowerSettingEntry
+    {
+        public string Scheme = "";
+        public string Subgroup = "";
+        public string Setting = "";
+        public int Ac = -1;
+        public int Dc = -1;
+        public string Id { get { return "PWR|" + Scheme.ToLowerInvariant() + "|" + Subgroup.ToLowerInvariant() + "|" + Setting.ToLowerInvariant(); } }
+    }
+
     /// <summary>Сессия бэкапа: перед каждым изменением запоминает исходное состояние и генерирует автономный скрипт отката.</summary>
     public class BackupSession
     {
@@ -28,6 +38,7 @@ namespace Poe2Optimizer
         public string IniOriginalPath;   // где лежал конфиг
         public List<RegEntry> Reg = new List<RegEntry>();
         public List<BoostEntry> Boost = new List<BoostEntry>();
+        public List<PowerSettingEntry> PowerSettings = new List<PowerSettingEntry>();
         public string OrigPowerScheme;
         public List<string> CreatedSchemes = new List<string>();
         public List<string> Log = new List<string>();
@@ -133,11 +144,27 @@ namespace Poe2Optimizer
             Log.Add("Режим ускорения CPU (от сети): " + oac + " → " + ac);
         }
 
+        public void SetPowerAc(string scheme, string subgroup, string setting, int ac, string label)
+        {
+            if (string.IsNullOrEmpty(scheme)) scheme = PowerUtil.GetActiveSchemeGuid();
+            if (string.IsNullOrEmpty(scheme)) throw new Exception("Не удалось определить активную схему питания.");
+            int oac, odc;
+            if (!PowerUtil.QueryAcDc(scheme, subgroup, setting, out oac, out odc))
+                throw new Exception("Не удалось прочитать параметр питания " + setting + ".");
+            var pe = new PowerSettingEntry { Scheme = scheme, Subgroup = subgroup, Setting = setting, Ac = oac, Dc = odc };
+            if (!PowerSettings.Any(x => x.Id == pe.Id)) PowerSettings.Add(pe);
+            int ec;
+            Util.Run("powercfg", "/setacvalueindex " + scheme + " " + subgroup + " " + setting + " " + ac, 15000, out ec);
+            if (ec != 0) throw new Exception("powercfg вернул код " + ec);
+            Util.Run("powercfg", "/setactive " + scheme, 15000, out ec);
+            Log.Add("Питание (" + (label ?? setting) + ", AC): " + oac + " → " + ac);
+        }
+
         // ---------- скрипты отката ----------
         public void Finish()
         {
             WriteScripts(Dir, IniOriginalPath, File.Exists(System.IO.Path.Combine(Dir, IniName)) ? IniName : null, Reg, Boost, OrigPowerScheme, CreatedSchemes,
-                "Откат к состоянию ПЕРЕД оптимизацией от " + DateTime.Now.ToString("dd.MM.yyyy HH:mm"));
+                "Откат к состоянию ПЕРЕД оптимизацией от " + DateTime.Now.ToString("dd.MM.yyyy HH:mm"), PowerSettings);
             File.WriteAllLines(System.IO.Path.Combine(Dir, "changes.log"), Log, new UTF8Encoding(true));
             MergeIntoOriginal();
         }
@@ -152,12 +179,13 @@ namespace Poe2Optimizer
             if (st.IniPath == null && IniOriginalPath != null) st.IniPath = IniOriginalPath;
             foreach (var e in Reg) if (!st.Reg.Any(x => x.Id == e.Id)) st.Reg.Add(e);
             foreach (var b in Boost) if (!st.Boost.Any(x => x.Id == b.Id)) st.Boost.Add(b);
+            foreach (var ps in PowerSettings) if (!st.PowerSettings.Any(x => x.Id == ps.Id)) st.PowerSettings.Add(ps);
             if (st.PowerScheme == null && OrigPowerScheme != null) st.PowerScheme = OrigPowerScheme;
             foreach (var c in CreatedSchemes) if (!st.Created.Contains(c)) st.Created.Add(c);
             st.Save(stateFile);
             string iniFile = st.IniPath != null && File.Exists(System.IO.Path.Combine(OriginalDir, System.IO.Path.GetFileName(st.IniPath))) ? System.IO.Path.GetFileName(st.IniPath) : null;
             WriteScripts(OriginalDir, st.IniPath, iniFile, st.Reg, st.Boost, st.PowerScheme, st.Created,
-                "Полный откат к ЗАВОДСКОМУ состоянию (до первого запуска POE2 Optimizer)");
+                "Полный откат к ЗАВОДСКОМУ состоянию (до первого запуска POE2 Optimizer)", st.PowerSettings);
         }
 
         static string PsStr(string s) { return "'" + (s ?? "").Replace("'", "''") + "'"; }
@@ -168,9 +196,10 @@ namespace Poe2Optimizer
         }
 
         public static void WriteScripts(string dir, string iniTarget, string iniFileName, List<RegEntry> reg, List<BoostEntry> boost,
-            string origScheme, List<string> created, string title)
+            string origScheme, List<string> created, string title, List<PowerSettingEntry> powerSettings = null)
         {
-            bool needAdmin = reg.Any(x => x.Hive == RegistryHive.LocalMachine) || boost.Count > 0;
+            var pwrList = powerSettings ?? new List<PowerSettingEntry>();
+            bool needAdmin = reg.Any(x => x.Hive == RegistryHive.LocalMachine) || boost.Count > 0 || pwrList.Count > 0;
             var sb = new StringBuilder();
             sb.AppendLine("# POE2 Optimizer — " + title);
             sb.AppendLine("# Скрипт автономный: работает даже без программы. Запускайте через RESTORE.cmd");
@@ -188,7 +217,7 @@ namespace Poe2Optimizer
             sb.AppendLine("function Del-Reg($p, $n) { if (Test-Path -LiteralPath $p) { Remove-ItemProperty -LiteralPath $p -Name $n -ErrorAction SilentlyContinue; Write-Host ('  удалено: ' + $n) } }");
             sb.AppendLine("function Del-Key($p) { if (Test-Path -LiteralPath $p) { Remove-Item -LiteralPath $p -Recurse -Force -ErrorAction SilentlyContinue; Write-Host ('  удалён ключ: ' + $p) } }");
 
-            if (iniFileName != null && iniTarget != null)
+            if (!string.IsNullOrEmpty(iniFileName) && !string.IsNullOrEmpty(iniTarget))
             {
                 sb.AppendLine("Write-Host 'Конфиг игры...'");
                 sb.AppendLine("$src = Join-Path $PSScriptRoot " + PsStr(iniFileName));
@@ -206,14 +235,20 @@ namespace Poe2Optimizer
                     if (e.Existed)
                     {
                         string t = e.Kind == RegistryValueKind.DWord ? "DWord" : "String";
-                        string v = e.Kind == RegistryValueKind.DWord ? e.Value : PsStr(e.Value);
+                        string v;
+                        if (e.Kind == RegistryValueKind.DWord)
+                        {
+                            int dv;
+                            v = int.TryParse(e.Value, out dv) ? unchecked((uint)dv).ToString(System.Globalization.CultureInfo.InvariantCulture) : e.Value;
+                        }
+                        else v = PsStr(e.Value);
                         sb.AppendLine("Set-Reg " + PsStr(p) + " " + PsStr(e.Name) + " " + t + " " + v);
                     }
                     else if (e.CreatedRoot != null) sb.AppendLine("Del-Key " + PsStr(PsPath(e.Hive, e.CreatedRoot)));
                     else sb.AppendLine("Del-Reg " + PsStr(p) + " " + PsStr(e.Name));
                 }
             }
-            if (boost.Count > 0 || origScheme != null || created.Count > 0)
+            if (boost.Count > 0 || pwrList.Count > 0 || !string.IsNullOrEmpty(origScheme) || created.Count > 0)
             {
                 sb.AppendLine("Write-Host 'Электропитание...'");
                 foreach (var b in boost)
@@ -221,8 +256,13 @@ namespace Poe2Optimizer
                     if (b.Ac >= 0) sb.AppendLine("powercfg /setacvalueindex " + b.Scheme + " SUB_PROCESSOR PERFBOOSTMODE " + b.Ac);
                     if (b.Dc >= 0) sb.AppendLine("powercfg /setdcvalueindex " + b.Scheme + " SUB_PROCESSOR PERFBOOSTMODE " + b.Dc);
                 }
-                if (origScheme != null) sb.AppendLine("powercfg /setactive " + origScheme + "; Write-Host '  схема питания восстановлена'");
-                else if (boost.Count > 0) sb.AppendLine("powercfg /setactive SCHEME_CURRENT");
+                foreach (var ps in pwrList)
+                {
+                    if (ps.Ac >= 0) sb.AppendLine("powercfg /setacvalueindex " + ps.Scheme + " " + ps.Subgroup + " " + ps.Setting + " " + ps.Ac);
+                    if (ps.Dc >= 0) sb.AppendLine("powercfg /setdcvalueindex " + ps.Scheme + " " + ps.Subgroup + " " + ps.Setting + " " + ps.Dc);
+                }
+                if (!string.IsNullOrEmpty(origScheme)) sb.AppendLine("powercfg /setactive " + origScheme + "; Write-Host '  схема питания восстановлена'");
+                else if (boost.Count > 0 || pwrList.Count > 0) sb.AppendLine("powercfg /setactive SCHEME_CURRENT");
                 foreach (var c in created)
                     if (c != origScheme) sb.AppendLine("powercfg /delete " + c + " 2>$null");
             }
@@ -251,6 +291,7 @@ namespace Poe2Optimizer
         public List<string> Created = new List<string>();
         public List<RegEntry> Reg = new List<RegEntry>();
         public List<BoostEntry> Boost = new List<BoostEntry>();
+        public List<PowerSettingEntry> PowerSettings = new List<PowerSettingEntry>();
 
         static string E(string s) { return Convert.ToBase64String(Encoding.UTF8.GetBytes(s ?? "")); }
         static string D(string s) { return Encoding.UTF8.GetString(Convert.FromBase64String(s)); }
@@ -270,6 +311,9 @@ namespace Poe2Optimizer
                         case "SCHEME": st.PowerScheme = p[1]; break;
                         case "CREATED": st.Created.Add(p[1]); break;
                         case "BOOST": st.Boost.Add(new BoostEntry { Scheme = p[1], Ac = int.Parse(p[2]), Dc = int.Parse(p[3]) }); break;
+                        case "PWR":
+                            st.PowerSettings.Add(new PowerSettingEntry { Scheme = p[1], Subgroup = p[2], Setting = p[3], Ac = int.Parse(p[4]), Dc = int.Parse(p[5]) });
+                            break;
                         case "REG":
                             var e = new RegEntry
                             {
@@ -296,6 +340,7 @@ namespace Poe2Optimizer
             if (PowerScheme != null) l.Add("SCHEME\t" + PowerScheme);
             foreach (var c in Created) l.Add("CREATED\t" + c);
             foreach (var b in Boost) l.Add("BOOST\t" + b.Scheme + "\t" + b.Ac + "\t" + b.Dc);
+            foreach (var ps in PowerSettings) l.Add("PWR\t" + ps.Scheme + "\t" + ps.Subgroup + "\t" + ps.Setting + "\t" + ps.Ac + "\t" + ps.Dc);
             foreach (var e in Reg)
                 l.Add("REG\t" + e.Hive + "\t" + E(e.Path) + "\t" + E(e.Name) + "\t" + (e.Existed ? "1" : "0") + "\t" + e.Kind + "\t" + E(e.Value) + "\t" + E(e.CreatedRoot));
             File.WriteAllLines(file, l);

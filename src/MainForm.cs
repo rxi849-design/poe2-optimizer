@@ -43,8 +43,8 @@ namespace Poe2Optimizer
         PoeProgressBar progress;
         PoeButton btnScan, btnLaunchGame, btnClearShaders, btnAutoCache, btnGoOpt;
         PoeToolsButton btnTools;
-        ToolStripMenuItem miDrivers, miAffinity, miLogs, miShareCard, miReport, miOpenCfg;
-        PoeButton btnApply, btnReapplyDrift;
+        ToolStripMenuItem miSysScan, miDrivers, miAffinity, miLogs, miShareCard, miReport, miOpenCfg;
+        PoeButton btnApply, btnReapplyDrift, btnSysScan;
         PoeButton btnThrottle, btnMonitor, btnSaveBase, btnPing, btnCrashes, btnRecalc;
         PoeButton btnRestore, btnOpenDir, btnResetGame, btnRefresh, btnFilters, btnElevate;
         PoeBanner optBanner, driftBanner, monBanner, bakBanner;
@@ -323,6 +323,7 @@ namespace Poe2Optimizer
             btnScan.Text = Loc.T("btn.scan");
             tip.SetToolTip(btnClearShaders, Loc.T("btn.shaders_tip"));
             tip.SetToolTip(btnTools, Loc.T("btn.tools_tip"));
+            if (miSysScan != null) { miSysScan.Text = Loc.T("btn.sys_scan"); miSysScan.ToolTipText = Loc.T("btn.sys_scan_tip"); }
             if (miReport != null) miReport.Text = Loc.T("btn.report");
             if (miOpenCfg != null) miOpenCfg.Text = Loc.T("btn.opencfg");
             if (miShareCard != null) { miShareCard.Text = Loc.T("btn.share_card"); miShareCard.ToolTipText = Loc.T("btn.share_card_tip"); }
@@ -346,6 +347,7 @@ namespace Poe2Optimizer
             if (report != null)
             {
                 report.Drivers = DriverChecker.Scan(report);
+                report.ArchMatch = HardwareDb.Match(report);
                 report.Score = HardwareScorer.Evaluate(report);
                 if (scoreCard != null) scoreCard.SetScore(report.Score);
                 UpdateQuickButtons();
@@ -389,6 +391,7 @@ namespace Poe2Optimizer
             cardSheet.Title = Loc.T("card.sheet");
             if (cbSheetAll != null) tip.SetToolTip(cbSheetAll, Loc.T("sheet.all_tip"));
             if (cbOptAdvanced != null) tip.SetToolTip(cbOptAdvanced, Loc.T("opt.adv_tip"));
+            if (btnSysScan != null) { btnSysScan.Text = Loc.T("btn.sys_scan"); tip.SetToolTip(btnSysScan, Loc.T("btn.sys_scan_tip")); }
             UpdateDriftBanner();
             if (report != null) Calc();
             else
@@ -638,6 +641,8 @@ namespace Poe2Optimizer
             btnAutoCache = Btn(AutoCache.ButtonLabel(autoCache), PoeButtonStyle.Standard, OpenAutoCacheSettings);
 
             btnTools = new PoeToolsButton { Text = Loc.T("btn.tools") };
+            miSysScan = new ToolStripMenuItem(Loc.T("btn.sys_scan")) { Padding = new Padding(4, 5, 14, 5), ToolTipText = Loc.T("btn.sys_scan_tip") };
+            miSysScan.Click += async (s, e) => await OpenSystemScanDialog(true);
             miDrivers = new ToolStripMenuItem(Loc.T("btn.drivers")) { Padding = new Padding(4, 5, 14, 5), ToolTipText = Loc.T("btn.drivers_tip") };
             miDrivers.Click += (s, e) => OpenDriversDialog();
             miAffinity = new ToolStripMenuItem(Loc.T("btn.affinity")) { Padding = new Padding(4, 5, 14, 5), ToolTipText = Loc.T("btn.affinity_tip") };
@@ -652,6 +657,7 @@ namespace Poe2Optimizer
             miOpenCfg.Click += (s, e) => OpenConfigFolder();
             btnTools.DropMenu.Items.AddRange(new ToolStripItem[]
             {
+                miSysScan, new ToolStripSeparator(),
                 miDrivers, miAffinity, miLogs,
                 new ToolStripSeparator(),
                 miShareCard, miReport, miOpenCfg
@@ -991,7 +997,19 @@ namespace Poe2Optimizer
                 if (cbOptAdvanced.Checked) ApplySplitterRatios();
                 splitOpt.Invalidate(true);
             };
+            btnSysScan = new PoeButton
+            {
+                Text = Loc.T("btn.sys_scan"),
+                ButtonStyle = PoeButtonStyle.Standard,
+                Dock = DockStyle.Right,
+                Font = PoeTheme.FontSmallBold,
+                Margin = new Padding(0),
+                Padding = new Padding(10, 0, 10, 0)
+            };
+            btnSysScan.Click += async (s, e) => await OpenSystemScanDialog(true);
+            tip.SetToolTip(btnSysScan, Loc.T("btn.sys_scan_tip"));
             optAdvBarPanel.Controls.Add(cbOptAdvanced);
+            optAdvBarPanel.Controls.Add(btnSysScan);
 
             splitOpt.SplitterMoved += (s, e) =>
             {
@@ -1934,19 +1952,137 @@ namespace Poe2Optimizer
             logTweakDesc.ScrollToTop();
         }
 
-        async Task DoApply()
+        Tuple<Plan, List<Tweak>> RebuildForScanDialog(Profile pr)
+        {
+            if (report == null) return null;
+            var o = new PlanOptions
+            {
+                Profile = pr,
+                AntiThrottle = pr == Profile.LaptopCool ? true : cbAnti.Checked,
+                CleanScreen = IsForceClean(pr) ? true : userCleanScreen,
+                MuteSfxCpu = IsForceMuteSfx(pr) ? true : userMuteSfx
+            };
+            var p = GameOptimizer.BuildPlan(report, o);
+            var tw = SystemTweaks.Build(report, o, p);
+            return Tuple.Create(p, tw);
+        }
+
+        void SyncOptGridsFromState()
+        {
+            if (plan == null || tweaks == null) return;
+            dgvChanges.SuspendLayout();
+            foreach (DataGridViewRow row in dgvChanges.Rows)
+            {
+                var c = row.Tag as PlannedChange;
+                if (c != null) row.Cells[0].Value = c.Enabled;
+            }
+            dgvChanges.ResumeLayout();
+            dgvTweaks.SuspendLayout();
+            foreach (DataGridViewRow row in dgvTweaks.Rows)
+            {
+                var t = row.Tag as Tweak;
+                if (t != null) row.Cells[0].Value = t.Available && t.Recommended;
+            }
+            dgvTweaks.ResumeLayout();
+            UpdatePlanStatus();
+        }
+
+        async Task OpenSystemScanDialog(bool previewOnly)
         {
             if (report == null || plan == null) return;
             if (screenshotDir != null) return;
-            if (GameLocator.IsGameRunning()) { MessageBox.Show(this, Loc.T("dlg.close_before_apply"), Loc.T("dlg.running_title"), MessageBoxButtons.OK, MessageBoxIcon.Warning); return; }
-            int nCfg = plan.Changes.Count(c => c.Enabled), nTw = tweaks.Count(t => t.Available && t.Recommended);
-            if (nCfg + nTw == 0) { MessageBox.Show(this, Loc.T("dlg.nothing"), "POE2 Optimizer"); return; }
-            if (MessageBox.Show(this, Loc.F("dlg.apply_confirm",
-                GameOptimizer.ProfileRu(opts.Profile),
-                Loc.Plural(nCfg, "pl.set"),
-                Loc.Plural(nTw, "pl.set")),
-                Loc.T("dlg.apply_title"), MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
+            if (!previewOnly && GameLocator.IsGameRunning())
+            {
+                MessageBox.Show(this, Loc.T("dlg.close_before_apply"), Loc.T("dlg.running_title"), MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return;
+            }
 
+            DialogResult dr;
+            bool switched;
+            bool wantAdmin;
+            Profile chosenProfile;
+            Plan chosenPlan;
+            List<Tweak> chosenTweaks;
+            using (var dlg = new SystemScanDialog(report, plan, tweaks, opts.Profile, RebuildForScanDialog, previewOnly))
+            {
+                dr = PoeTheme.ShowModal(this, dlg);
+                switched = dlg.ProfileSwitched;
+                wantAdmin = dlg.RequestRestartAdmin;
+                chosenProfile = dlg.SelectedProfile;
+                chosenPlan = dlg.CurrentPlan;
+                chosenTweaks = dlg.CurrentTweaks;
+            }
+
+            if (wantAdmin || dr == DialogResult.Retry)
+            {
+                Elevate();
+                return;
+            }
+
+            if (switched)
+            {
+                var enabledKeys = new HashSet<string>(
+                    (chosenPlan != null ? chosenPlan.Changes : new List<PlannedChange>()).Where(c => c.Enabled).Select(c => c.Key),
+                    StringComparer.OrdinalIgnoreCase);
+                var enabledTweaks = new HashSet<string>(
+                    (chosenTweaks ?? new List<Tweak>()).Where(t => t.Available && t.Recommended).Select(t => t.Id),
+                    StringComparer.OrdinalIgnoreCase);
+
+                suppressCalc = true;
+                btnProfile.SelectedProfile = chosenProfile;
+                cbCleanScreen.Checked = IsForceClean(chosenProfile) ? true : userCleanScreen;
+                cbMuteSfx.Checked = IsForceMuteSfx(chosenProfile) ? true : userMuteSfx;
+                if (chosenProfile == Profile.LaptopCool) cbAnti.Checked = true;
+                opts.Profile = chosenProfile;
+                opts.AntiThrottle = cbAnti.Checked;
+                opts.CleanScreen = cbCleanScreen.Checked;
+                opts.MuteSfxCpu = cbMuteSfx.Checked;
+                suppressCalc = false;
+                Calc();
+                if (chosenPlan != null && plan != null)
+                    foreach (var c in plan.Changes) c.Enabled = enabledKeys.Contains(c.Key);
+                if (chosenTweaks != null && tweaks != null)
+                    foreach (var t in tweaks) t.Recommended = t.Available && enabledTweaks.Contains(t.Id);
+                SyncOptGridsFromState();
+            }
+            else
+            {
+                if (chosenPlan != null && !ReferenceEquals(chosenPlan, plan))
+                {
+                    var enabledKeys = new HashSet<string>(chosenPlan.Changes.Where(c => c.Enabled).Select(c => c.Key), StringComparer.OrdinalIgnoreCase);
+                    foreach (var c in plan.Changes) c.Enabled = enabledKeys.Contains(c.Key);
+                }
+                if (chosenTweaks != null && !ReferenceEquals(chosenTweaks, tweaks))
+                {
+                    var enabledTweaks = new HashSet<string>(chosenTweaks.Where(t => t.Available && t.Recommended).Select(t => t.Id), StringComparer.OrdinalIgnoreCase);
+                    foreach (var t in tweaks) t.Recommended = t.Available && enabledTweaks.Contains(t.Id);
+                }
+                SyncOptGridsFromState();
+            }
+
+            if (dr != DialogResult.OK) return;
+
+            if (GameLocator.IsGameRunning())
+            {
+                MessageBox.Show(this, Loc.T("dlg.close_before_apply"), Loc.T("dlg.running_title"), MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return;
+            }
+            int nCfg = plan.Changes.Count(c => c.Enabled), nTw = tweaks.Count(t => t.Available && t.Recommended);
+            if (nCfg + nTw == 0)
+            {
+                MessageBox.Show(this, Loc.T("dlg.nothing"), "POE2 Optimizer");
+                return;
+            }
+            await ExecuteApplyNow();
+        }
+
+        async Task DoApply()
+        {
+            await OpenSystemScanDialog(false);
+        }
+
+        async Task ExecuteApplyNow()
+        {
             Busy(true, Loc.T("st.applying"));
             var res = await Task.Run(() => Engine.Apply(report, plan, tweaks, opts));
             if (IsDisposed || Disposing) return;

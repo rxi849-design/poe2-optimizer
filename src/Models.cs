@@ -153,6 +153,7 @@ namespace Poe2Optimizer
         public HardwareScore Score;
         public DriverReport Drivers;
         public MaintenanceInfo Maintenance;
+        public HardwareMatch ArchMatch;
 
         public void Add(Severity s, string cat, string text) { Findings.Add(new Finding(s, cat, text)); }
     }

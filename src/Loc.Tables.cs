@@ -17,6 +17,7 @@ namespace Poe2Optimizer
             InitAutoCache();
             InitV12();
             InitV13();
+            InitV14();
         }
     }
 }

@@ -234,8 +234,8 @@ namespace Poe2Optimizer
             }
             else
             {
-                top = pressed ? Color.FromArgb(24, 21, 29) : hover ? Color.FromArgb(44, 38, 50) : Color.FromArgb(33, 29, 39);
-                bot = pressed ? Color.FromArgb(17, 15, 21) : hover ? Color.FromArgb(29, 25, 34) : Color.FromArgb(22, 19, 27);
+                top = pressed ? Color.FromArgb(26, 24, 29) : hover ? Color.FromArgb(46, 41, 49) : Color.FromArgb(35, 32, 38);
+                bot = pressed ? Color.FromArgb(19, 18, 22) : hover ? Color.FromArgb(32, 28, 35) : Color.FromArgb(24, 22, 27);
                 border = (hover || Focused) ? PoeTheme.BorderGold : PoeTheme.BorderBronze;
                 ink = (hover || Focused) ? PoeTheme.Gold : PoeTheme.TextPrimary;
             }
@@ -615,13 +615,16 @@ namespace Poe2Optimizer
                 g.DrawLine(sep, 0, hdrY, 0, full.Height);
 
             var area = TrackArea();
-            var rail = new Rectangle(area.Left + 1, area.Top, Math.Max(4, area.Width - 2), area.Height);
-            Color railCol = light ? Color.FromArgb(237, 231, 217) : Color.FromArgb(26, 22, 31);
+            var rail = new Rectangle(area.Left + 2, area.Top, Math.Max(4, area.Width - 4), Math.Max(8, area.Height));
+            Color railCol = light ? Color.FromArgb(234, 228, 215) : Color.FromArgb(26, 24, 29);
+            var prevSm = g.SmoothingMode;
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            using (var rPath = PoeTheme.CreateRoundedRect(rail, 2))
             using (var rb = new SolidBrush(railCol))
-                g.FillRectangle(rb, rail);
+                g.FillPath(rb, rPath);
 
             var tr = ThumbRect();
-            if (tr.Width <= 1 || tr.Height <= 2) return;
+            if (tr.Width <= 1 || tr.Height <= 2) { g.SmoothingMode = prevSm; return; }
 
             Color tTop, tBot, tBorder;
             if (dragging)
@@ -632,21 +635,26 @@ namespace Poe2Optimizer
             }
             else if (hoverThumb || hoverTrack)
             {
-                tTop = light ? Color.FromArgb(206, 166, 94) : PoeTheme.GoldSoft;
-                tBot = light ? Color.FromArgb(176, 134, 62) : PoeTheme.BorderGold;
+                tTop = light ? Color.FromArgb(204, 164, 92) : PoeTheme.GoldSoft;
+                tBot = light ? Color.FromArgb(174, 132, 60) : PoeTheme.BorderGold;
                 tBorder = light ? PoeTheme.BorderBronzeHi : PoeTheme.Gold;
             }
             else
             {
-                tTop = light ? Color.FromArgb(214, 182, 122) : PoeTheme.BorderBronzeHi;
-                tBot = light ? Color.FromArgb(192, 152, 82) : PoeTheme.BorderBronze;
+                tTop = light ? Color.FromArgb(212, 180, 120) : PoeTheme.BorderBronzeHi;
+                tBot = light ? Color.FromArgb(188, 148, 78) : PoeTheme.BorderBronze;
                 tBorder = light ? PoeTheme.BorderGold : PoeTheme.BorderBronzeHi;
             }
 
-            using (var tb = new LinearGradientBrush(tr, tTop, tBot, LinearGradientMode.Horizontal))
-                g.FillRectangle(tb, tr);
-            using (var tp = new Pen(tBorder, 1f))
-                g.DrawRectangle(tp, tr.X, tr.Y, tr.Width - 1, tr.Height - 1);
+            var thumbDraw = new Rectangle(tr.X, tr.Y, Math.Max(4, tr.Width - 1), Math.Max(6, tr.Height - 1));
+            using (var tPath = PoeTheme.CreateRoundedRect(thumbDraw, 3))
+            {
+                using (var tb = new LinearGradientBrush(tr, tTop, tBot, LinearGradientMode.Horizontal))
+                    g.FillPath(tb, tPath);
+                using (var tp = new Pen(tBorder, 1f))
+                    g.DrawPath(tp, tPath);
+            }
+            g.SmoothingMode = prevSm;
 
             if (tr.Height >= 42)
             {

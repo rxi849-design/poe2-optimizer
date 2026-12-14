@@ -280,13 +280,13 @@ namespace Poe2Optimizer
             PoeTheme.DrawWindowWatermark(g, this, e.ClipRectangle);
             bool light = PoeTheme.IsLight;
             using (var br = new LinearGradientBrush(r,
-                light ? Color.FromArgb(244, 255, 255, 255) : Color.FromArgb(208, 25, 21, 30),
-                light ? Color.FromArgb(238, 250, 247, 240) : Color.FromArgb(196, 16, 14, 20),
+                light ? Color.FromArgb(248, 255, 255, 255) : Color.FromArgb(224, PoeTheme.BgSurfaceAlt),
+                light ? Color.FromArgb(242, 250, 247, 240) : Color.FromArgb(214, PoeTheme.BgSurface),
                 LinearGradientMode.Vertical))
                 g.FillRectangle(br, r);
             using (var bp = new Pen(PoeTheme.BorderBronze, 1f))
                 g.DrawRectangle(bp, r);
-            PoeTheme.DrawCornerAccents(g, new Rectangle(0, 0, Width, Height), PoeTheme.BorderGold, 5);
+            PoeTheme.DrawCornerAccents(g, new Rectangle(0, 0, Width, Height), light ? Color.FromArgb(145, PoeTheme.BorderGold) : PoeTheme.BorderGold, 4);
 
             int overall = score != null ? score.Overall : 0;
             string rank = score != null ? score.Rank : "—";

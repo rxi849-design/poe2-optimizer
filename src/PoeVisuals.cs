@@ -25,6 +25,7 @@ namespace Poe2Optimizer
 
         static readonly Profile[] Order =
         {
+            Profile.UltraPerf,
             Profile.MaxFps,
             Profile.Vram8Gb,
             Profile.Balanced,
@@ -87,6 +88,7 @@ namespace Poe2Optimizer
 
         public void RefreshLocale()
         {
+            SetItemText(Profile.UltraPerf, Loc.T("prof.ultra"), Loc.T("prof.ultra_sub"));
             SetItemText(Profile.MaxFps, Loc.T("prof.max"), Loc.T("prof.max_sub"));
             SetItemText(Profile.Vram8Gb, Loc.T("prof.vram8"), Loc.T("prof.vram8_sub"));
             SetItemText(Profile.Balanced, Loc.T("prof.bal"), Loc.T("prof.bal_sub"));
@@ -110,6 +112,7 @@ namespace Poe2Optimizer
         {
             switch (p)
             {
+                case Profile.UltraPerf: return Loc.T("prof.ultra");
                 case Profile.Vram8Gb: return Loc.T("prof.vram8");
                 case Profile.Balanced: return Loc.T("prof.bal");
                 case Profile.LaptopCool: return Loc.T("prof.laptop");

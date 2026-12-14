@@ -164,6 +164,8 @@ namespace Poe2Optimizer
 
                 // Updated presets (popular PoE 2 hardware & playstyles)
                 { "prof.rec_tag", "★ рек." },
+                { "prof.ultra", "Экстрим FPS" },
+                { "prof.ultra_sub", "Макс. производительность на любом ПК · всё в минимум, без SFX (=false) и лишнего UI" },
                 { "prof.max_sub", "Высокий FPS и низкий отклик · тени низк., без GI" },
                 { "prof.vram8", "Карты 8 ГБ (1080p)" },
                 { "prof.vram8_sub", "RTX 3060 / 4060 / 5060 · текстуры средн., без статтеров" },
@@ -203,7 +205,24 @@ namespace Poe2Optimizer
                 { "opt.adv", "Дополнительно: ускорение Windows и ручные советы ({0})" },
                 { "opt.adv_tip", "Показать системные твики Windows и список ручных рекомендаций." },
                 { "mon.show_log", "Показать текстовый журнал замеров" },
-                { "mon.show_log_tip", "Раскрыть подробную таблицу всех замеров CPU/GPU каждые 2 секунды." }
+                { "mon.show_log_tip", "Раскрыть подробную таблицу всех замеров CPU/GPU каждые 2 секунды." },
+
+                // v1.2.1: Extreme FPS preset, crowd CPU/VRAM tweaks & diagnostics
+                { "go.hideloot.t", "Скрывать отфильтрованный лут" },
+                { "go.hideloot.r", "Не отрисовывает скрытые лут-фильтром 3D-модели на земле — сильно разгружает CPU в густых пачках." },
+                { "go.ehpbars.t", "Полоски здоровья над врагами" },
+                { "go.ehpbars.r", "Отключает отрисовку десятков мини-шкал HP в толпе мобов для более стабильного CPU-фреймтайма." },
+                { "go.ahpbars.t", "Полоски здоровья над союзниками" },
+                { "go.ahpbars.r", "Убирает мини-шкалы HP над миньонами и союзниками, снижая нагрузку на интерфейс в бою." },
+                { "go.shake.t", "Тряска экрана" },
+                { "go.shake.r", "Отключает тряску камеры при критах и взрывах для чистой картинки." },
+                { "af.mask_12_warn", "(на ≤12 потоках может снижать FPS в пачках)" },
+                { "mon.v_cpudrop", "\r\nВЕРДИКТ: ПРОСАДКА В ПАЧКАХ (УПОР В CPU). Загрузка GPU падает с {0:0}% до {1:0}%, пока пиковое ядро CPU доходит до {2:0}%. Выберите «Экстрим FPS» (или «Карты / Breach» с отключённым SFX) и проверьте XMP/охлаждение CPU." },
+                { "a.cf_tm6", "texture_quality={0} на карте с {1} VRAM может переполнять память в густых пачках — при просадках GPU снизьте до Low (или выберите «Экстрим FPS»)." },
+                { "a.cf_vslock", "Включён жёсткий VSync ({0}={1}, vsync_mode=Locked) — при просадке ниже частоты монитора FPS и загрузка GPU падают ровно вдвое. Выключите VSync и используйте лимит FPS." },
+                { "a.cf_ui_loot", "отрисовка скрытого лута" },
+                { "a.cf_ui_hp", "полоски HP врагов" },
+                { "a.cf_ui_cpu", "В густых пачках CPU дополнительно нагружает UI: {0}. Отключается автоматически в профилях «Экстрим FPS» и «Карты / Breach»." }
             });
 
             Reg("en", new[,]
@@ -366,6 +385,8 @@ namespace Poe2Optimizer
 
                 // Updated presets (popular PoE 2 hardware & playstyles)
                 { "prof.rec_tag", "★ rec." },
+                { "prof.ultra", "Extreme FPS" },
+                { "prof.ultra_sub", "Max performance on any PC · all minimum, SFX off (=false) & crowd UI stripped" },
                 { "prof.max_sub", "High FPS & low latency · low shadows, GI off" },
                 { "prof.vram8", "8 GB VRAM (1080p)" },
                 { "prof.vram8_sub", "RTX 3060 / 4060 / 5060 · medium textures, no VRAM stutter" },
@@ -405,7 +426,24 @@ namespace Poe2Optimizer
                 { "opt.adv", "Advanced: Windows boosts & manual tips ({0})" },
                 { "opt.adv_tip", "Show Windows system tweaks and manual optimization tips." },
                 { "mon.show_log", "Show raw sample log" },
-                { "mon.show_log_tip", "Expand the detailed 2-second CPU/GPU telemetry log." }
+                { "mon.show_log_tip", "Expand the detailed 2-second CPU/GPU telemetry log." },
+
+                // v1.2.1: Extreme FPS preset, crowd CPU/VRAM tweaks & diagnostics
+                { "go.hideloot.t", "Hide filtered ground items" },
+                { "go.hideloot.r", "Skips rendering 3D meshes for loot hidden by your filter — significantly reduces CPU load in dense packs." },
+                { "go.ehpbars.t", "Enemy mini life bars" },
+                { "go.ehpbars.r", "Disables dozens of floating enemy HP bars in dense fights for smoother CPU frame times." },
+                { "go.ahpbars.t", "Ally mini life bars" },
+                { "go.ahpbars.r", "Disables floating HP bars above minions and allies to cut UI overhead in combat." },
+                { "go.shake.t", "Screen shake" },
+                { "go.shake.r", "Disables camera shake on crits and explosions for a cleaner view." },
+                { "af.mask_12_warn", "(on ≤12 threads this may lower FPS in dense packs)" },
+                { "mon.v_cpudrop", "\r\nVERDICT: CROWD FPS DROP (CPU BOTTLENECK). GPU usage drops from {0:0}% down to {1:0}% while peak CPU core hits {2:0}%. Switch to \"Extreme FPS\" (or \"Maps / Breach\" with SFX disabled) and verify XMP / CPU temps." },
+                { "a.cf_tm6", "texture_quality={0} on a {1} VRAM GPU can spill into RAM during dense packs — lower to Low (or pick \"Extreme FPS\") if GPU load drops in combat." },
+                { "a.cf_vslock", "Locked VSync is enabled ({0}={1}, vsync_mode=Locked) — dipping below refresh rate halves both FPS and GPU usage. Disable VSync and use an FPS cap instead." },
+                { "a.cf_ui_loot", "filtered ground item rendering" },
+                { "a.cf_ui_hp", "enemy HP bars" },
+                { "a.cf_ui_cpu", "Extra UI overhead in dense packs: {0}. Automatically disabled in \"Extreme FPS\" and \"Maps / Breach\" profiles." }
             });
         }
     }

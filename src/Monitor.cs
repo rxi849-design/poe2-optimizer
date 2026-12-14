@@ -316,7 +316,10 @@ namespace Poe2Optimizer
             double gpu = avg(s.Select(x => x.GpuUtil));
             var gpuSorted = s.Where(x => x.GpuUtil >= 0).Select(x => x.GpuUtil).OrderBy(x => x).ToList();
             double gpuP90 = gpuSorted.Count > 0 ? gpuSorted[(int)(gpuSorted.Count * 0.9) - (gpuSorted.Count * 0.9 >= 1 ? 1 : 0)] : -1;
+            double gpuP10 = gpuSorted.Count > 0 ? gpuSorted[Math.Max(0, (int)(gpuSorted.Count * 0.1))] : -1;
             double core = avg(s.Select(x => x.CpuMaxCore));
+            var coreSorted = s.Where(x => x.CpuMaxCore >= 0).Select(x => x.CpuMaxCore).OrderBy(x => x).ToList();
+            double coreP90 = coreSorted.Count > 0 ? coreSorted[(int)(coreSorted.Count * 0.9) - (coreSorted.Count * 0.9 >= 1 ? 1 : 0)] : -1;
             double cpu = avg(s.Select(x => x.CpuTotal));
             double vramMax = mx(s.Select(x => x.VramMB));
             double ramMin = s.Where(x => x.RamAvailMB >= 0).Select(x => x.RamAvailMB).DefaultIfEmpty(-1).Min();
@@ -334,13 +337,15 @@ namespace Poe2Optimizer
             if (vramMax >= 0) sb.AppendFormat(CultureInfo.InvariantCulture, Loc.T("mon.s_vram"), vramMax, vramTotal);
             if (ramMin >= 0) sb.AppendFormat(CultureInfo.InvariantCulture, Loc.T("mon.s_ram"), ramMin);
 
+            double vramCritRatio = (vramTotal > 0 && vramTotal <= 8500) ? 0.90 : 0.94;
+            bool gpuDropInPacks = gpuP90 >= 85 && gpuP10 >= 0 && gpuP10 <= 62 && coreP90 >= 82;
             Bottleneck b;
             if (thermalShare > 0.1 || passiveShare > 0.1 || (gpuVendor == Vendor.Nvidia && tempMax >= 87))
             {
                 b = Bottleneck.Thermal;
                 sb.Append(Loc.T("mon.v_therm"));
             }
-            else if (vramTotal > 0 && vramMax >= vramTotal * 0.94)
+            else if (vramTotal > 0 && vramMax >= vramTotal * vramCritRatio)
             {
                 b = Bottleneck.Vram;
                 sb.Append(Loc.T("mon.v_vram"));
@@ -349,6 +354,11 @@ namespace Poe2Optimizer
             {
                 b = Bottleneck.Ram;
                 sb.Append(Loc.T("mon.v_ram"));
+            }
+            else if (gpuDropInPacks)
+            {
+                b = Bottleneck.Cpu;
+                sb.Append(Loc.F("mon.v_cpudrop", gpuP90, gpuP10, coreP90));
             }
             else if (gpu >= 92 || gpuP90 >= 98)
             {

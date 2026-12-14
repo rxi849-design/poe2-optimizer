@@ -27,6 +27,10 @@ namespace Poe2Optimizer
         static readonly string[] K_TimeFx = { "time_manipulation_effects" };
         static readonly string[] K_RunicWardFx = { "runic_ward_screenspace_effects" };
         static readonly string[] K_UiAnim = { "reduce_user_interface_animations" };
+        static readonly string[] K_HideFilteredLoot = { "hide_all_filtered_ground_items" };
+        static readonly string[] K_EnemyLifeBars = { "show_enemy_mini_life_bars" };
+        static readonly string[] K_AllyLifeBars = { "show_ally_mini_life_bars" };
+        static readonly string[] K_ScreenShake = { "screen_shake_v2" };
         static readonly string[] K_Networking = { "networking_type" };
         static readonly string[] K_Textures = { "texture_quality" };
         static readonly string[] K_AA = { "antialias_mode", "antialiasing", "anti_aliasing", "antialiasing_mode" };
@@ -54,6 +58,7 @@ namespace Poe2Optimizer
         {
             switch (p)
             {
+                case Profile.UltraPerf: return Loc.T("prof.ultra");
                 case Profile.Vram8Gb: return Loc.T("prof.vram8");
                 case Profile.Balanced: return Loc.T("prof.bal");
                 case Profile.LaptopCool: return Loc.T("prof.laptop");
@@ -89,6 +94,7 @@ namespace Poe2Optimizer
 
             var g = r.MainGpu;
             int R = r.Display.Refresh;
+            bool ultraPerf = o.Profile == Profile.UltraPerf;
             bool vram8 = o.Profile == Profile.Vram8Gb;
             bool laptop = o.Profile == Profile.LaptopCool;
             bool balanced = o.Profile == Profile.Balanced;
@@ -96,7 +102,8 @@ namespace Poe2Optimizer
             bool endgame = o.Profile == Profile.Endgame;
             bool weakPc = o.Profile == Profile.WeakPc;
             bool anti = o.AntiThrottle || laptop || r.CpuThrottleDetected || r.LastBottleneck == Bottleneck.Thermal;
-            bool cleanScreen = o.CleanScreen || endgame || weakPc;
+            bool cleanScreen = o.CleanScreen || ultraPerf || endgame || weakPc;
+            bool crowdCpu = ultraPerf || endgame || weakPc;
 
             // Effective GPU tier
             int gpu = g.Tier;
@@ -105,13 +112,13 @@ namespace Poe2Optimizer
             if (r.LastBottleneck == Bottleneck.Gpu) gpu -= 1;
             if (anti) gpu -= 1;
             gpu = Clamp(gpu, 1, 5);
-            int q = weakPc ? 1
+            int q = (weakPc || ultraPerf) ? 1
                   : endgame ? Math.Max(1, gpu - 2)
                   : vram8 ? Math.Min(3, Math.Max(1, gpu - 1))
                   : quality ? Math.Min(6, gpu + 2)
                   : balanced ? Math.Min(6, gpu + 1)
                   : Math.Max(1, gpu - 1);
-            bool cpuWeak = weakPc || endgame || r.CpuTier <= 2 || r.LastBottleneck == Bottleneck.Cpu;
+            bool cpuWeak = ultraPerf || weakPc || endgame || r.CpuTier <= 2 || r.LastBottleneck == Bottleneck.Cpu;
 
             // FPS cap
             int cap = R >= 100 ? R - 3 : R;
@@ -124,7 +131,7 @@ namespace Poe2Optimizer
             }
             if (cap < 30) cap = 60;
             plan.FpsCap = cap;
-            int bgCap = (anti || weakPc) ? 15 : 30;
+            int bgCap = (anti || weakPc || ultraPerf) ? 15 : 30;
 
             // Renderer
             string renderer;
@@ -135,10 +142,11 @@ namespace Poe2Optimizer
             else { renderer = "DirectX12"; rendReason = Loc.T("go.rend.r_mod"); }
             plan.Renderer = renderer;
 
-            // Textures by VRAM
+            // Textures by VRAM (6 GB cards like GTX 1660 Super drop to Low in FPS-focused presets to avoid PCIe spill in dense packs)
             long vram = g.VramMB;
             Lvl tex;
-            if (weakPc || g.IsIntegrated || (vram > 0 && vram < 4000)) tex = Lvl.Low;
+            if (ultraPerf || weakPc || g.IsIntegrated || (vram > 0 && vram < 4000)) tex = Lvl.Low;
+            else if (vram > 0 && vram < 6800 && (endgame || o.Profile == Profile.MaxFps)) tex = Lvl.Low;
             else if (vram8) tex = Lvl.Medium;
             else if (vram < 7000) tex = Lvl.Medium;
             else if (vram < 11000) tex = ((balanced || quality) && r.Display.Width <= 2560) ? Lvl.High : Lvl.Medium;
@@ -167,15 +175,18 @@ namespace Poe2Optimizer
             }
             bool dynRes = quality
                 ? (g.Tier <= 2 || (r.Display.Width >= 3800 && g.Tier <= 3) || r.LastBottleneck == Bottleneck.Gpu)
-                : (weakPc || endgame || g.Tier - (r.Display.Width >= 3800 ? 1 : 0) <= 3 || r.LastBottleneck == Bottleneck.Gpu || (anti && g.Tier <= 3));
-            int targetFps = weakPc ? Math.Min(cap, 60) : Math.Min(cap, g.Tier <= 2 ? 60 : g.Tier == 3 ? 90 : 120);
+                : (ultraPerf || weakPc || endgame || g.Tier - (r.Display.Width >= 3800 ? 1 : 0) <= 3 || r.LastBottleneck == Bottleneck.Gpu || (anti && g.Tier <= 3));
+            int targetFps = weakPc ? Math.Min(cap, 60)
+                          : ultraPerf ? Math.Min(cap, Math.Min(120, Math.Max(60, (int)Math.Round(cap * 0.75))))
+                          : endgame ? Math.Min(cap, g.Tier <= 2 ? 60 : Math.Min(120, Math.Max(75, (int)Math.Round(cap * 0.70))))
+                          : Math.Min(cap, g.Tier <= 2 ? 60 : g.Tier == 3 ? 90 : 120);
             bool culling = quality
                 ? (cleanScreen || r.CpuTier <= 2 || r.LastBottleneck == Bottleneck.Cpu)
-                : (cleanScreen || vram8 || laptop || !balanced || r.CpuTier <= 3 || r.LastBottleneck == Bottleneck.Cpu);
+                : (cleanScreen || ultraPerf || vram8 || laptop || !balanced || r.CpuTier <= 3 || r.LastBottleneck == Bottleneck.Cpu);
             bool cutChannels = quality
                 ? (r.CpuTier <= 2 || r.LastBottleneck == Bottleneck.Cpu)
-                : (weakPc || endgame || laptop || !balanced || r.CpuTier <= 3 || r.LastBottleneck == Bottleneck.Cpu);
-            bool muteSfx = o.MuteSfxCpu || weakPc;
+                : (ultraPerf || weakPc || endgame || laptop || !balanced || r.CpuTier <= 3 || r.LastBottleneck == Bottleneck.Cpu);
+            bool muteSfx = o.MuteSfxCpu || weakPc || ultraPerf;
 
             string impLat = Loc.T("imp.lat");
             string impHeat = Loc.T("imp.heat");
@@ -222,6 +233,10 @@ namespace Poe2Optimizer
             AddBool(plan, ini, Loc.T("go.tfx.t"), K_TimeFx, timeFx, "GPU ↓", Loc.T("go.tfx.r"), true, true);
             AddBoolWhenTarget(plan, ini, Loc.T("go.rward.t"), K_RunicWardFx, cleanScreen, false, impClarity, Loc.T("go.rward.r"));
             AddBoolWhenTarget(plan, ini, Loc.T("go.uianim.t"), K_UiAnim, cleanScreen, true, impClarity, Loc.T("go.uianim.r"));
+            AddBoolWhenTarget(plan, ini, Loc.T("go.hideloot.t"), K_HideFilteredLoot, crowdCpu, true, "CPU ↓↓", Loc.T("go.hideloot.r"));
+            AddBoolWhenTarget(plan, ini, Loc.T("go.ehpbars.t"), K_EnemyLifeBars, crowdCpu, false, "CPU ↓↓", Loc.T("go.ehpbars.r"));
+            AddBoolWhenTarget(plan, ini, Loc.T("go.ahpbars.t"), K_AllyLifeBars, crowdCpu, false, "CPU ↓", Loc.T("go.ahpbars.r"));
+            AddBoolWhenTarget(plan, ini, Loc.T("go.shake.t"), K_ScreenShake, cleanScreen, false, impClarity, Loc.T("go.shake.r"));
             AddBool(plan, ini, Loc.T("go.bloom.t"), K_Bloom, bloom, "GPU ↓", bloom ? Loc.T("go.bloom.r_on") : Loc.T("go.bloom.r_off"), true, true);
             if (cleanScreen)
                 AddFloatMin(plan, ini, Loc.T("go.blooms.t"), K_BloomStr, 0.00, impClarity, Loc.T("go.blooms.r_clean"));
@@ -239,11 +254,11 @@ namespace Poe2Optimizer
             // Manual recommendations
             string upscale;
             string upMode;
-            if (weakPc) upMode = Loc.T("go.up_perf");
+            if (weakPc || ultraPerf) upMode = Loc.T("go.up_perf");
             else if (endgame || r.Display.Width >= 3800) upMode = Loc.T("go.up_bal");
             else upMode = Loc.T("go.up_qual");
 
-            bool wantUpscale = weakPc || endgame || vram8 || r.LastBottleneck == Bottleneck.Gpu || (r.Display.Width >= 2560 && g.Tier <= 4) || r.Display.Width >= 3800 || g.Tier <= 2;
+            bool wantUpscale = ultraPerf || weakPc || endgame || vram8 || r.LastBottleneck == Bottleneck.Gpu || (r.Display.Width >= 2560 && g.Tier <= 4) || r.Display.Width >= 3800 || g.Tier <= 2;
             if (wantUpscale)
             {
                 if (g.Vendor == Vendor.Nvidia && g.Name.ToUpperInvariant().Contains("RTX")) upscale = "DLSS — " + upMode;
@@ -252,13 +267,13 @@ namespace Poe2Optimizer
             }
             else upscale = Loc.T("go.up_off");
             AddManual(plan, ini, Loc.T("go.up.t"), K_Upscale, upscale, "GPU ↓↓↓", Loc.T("go.up.r"));
-            AddManual(plan, ini, Loc.T("go.af.t"), K_Filter, weakPc ? "4x" : (g.Tier >= 2 ? "8x–16x" : "4x"), Loc.T("imp.sharp"), Loc.T("go.af.r"));
+            AddManual(plan, ini, Loc.T("go.af.t"), K_Filter, (weakPc || ultraPerf) ? "4x" : (g.Tier >= 2 ? "8x–16x" : "4x"), Loc.T("imp.sharp"), Loc.T("go.af.r"));
             plan.Sheet.Add(new Recommendation { Title = Loc.T("go.win.t"), Value = Loc.T("go.win.v"), Impact = Loc.T("imp.comfort"), Reason = Loc.T("go.win.r") });
             AddManual(plan, ini, Loc.T("go.net.t"), K_Networking, "networking_type=predictive", Loc.T("imp.smooth"), Loc.T("go.net.r"));
             plan.Sheet.Add(new Recommendation { Title = Loc.T("go.loot.t"), Value = Loc.T("go.loot.v"), Impact = impClarity, Reason = Loc.T("go.loot.r") });
             if (g.Vendor == Vendor.Nvidia || g.Vendor == Vendor.Unknown)
                 plan.Sheet.Add(new Recommendation { Title = Loc.T("go.nvc.t"), Value = Loc.T("go.nvc.v"), Impact = Loc.T("imp.stab"), Reason = Loc.T("go.nvc.r") });
-            plan.Sheet.Add(new Recommendation { Title = Loc.T("go.ls.t"), Value = (weakPc || g.Tier <= 2) ? Loc.T("go.ls.v_rec") : Loc.T("go.ls.v_opt"), Impact = Loc.T("imp.smooth"), Reason = Loc.T("go.ls.r") });
+            plan.Sheet.Add(new Recommendation { Title = Loc.T("go.ls.t"), Value = (ultraPerf || weakPc || g.Tier <= 2) ? Loc.T("go.ls.v_rec") : Loc.T("go.ls.v_opt"), Impact = Loc.T("imp.smooth"), Reason = Loc.T("go.ls.r") });
 
             if (ini != null)
             {

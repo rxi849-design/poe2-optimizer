@@ -284,6 +284,8 @@ namespace Poe2Optimizer
                         r.Add(Severity.Warning, cat, Loc.F("a.cf_thw", cur, vramTxt));
                     else if (isMed && r.MainGpu.VramMB < 4000)
                         r.Add(Severity.Warning, cat, Loc.F("a.cf_tmw", cur, vramTxt));
+                    else if (isMed && r.MainGpu.VramMB < 6800)
+                        r.Add(Severity.Info, cat, Loc.F("a.cf_tm6", cur, vramTxt));
                     else
                         r.Add(Severity.Ok, cat, Loc.F("a.cf_tok", cur, vramTxt));
                 }
@@ -304,7 +306,13 @@ namespace Poe2Optimizer
             {
                 string cl = val.Trim().ToLowerInvariant();
                 if (cl == "true" || cl == "1" || cl == "on" || cl == "enabled")
-                    r.Add(Severity.Warning, cat, Loc.F("a.cf_vs1", key, val.Trim()));
+                {
+                    string vsSec, vsKey, vsMode;
+                    bool locked = ini.Find(new[] { "vsync_mode" }, out vsSec, out vsKey, out vsMode) &&
+                                  vsMode.Trim().Equals("locked", StringComparison.OrdinalIgnoreCase);
+                    r.Add(locked ? Severity.Critical : Severity.Warning, cat,
+                        locked ? Loc.F("a.cf_vslock", key, val.Trim()) : Loc.F("a.cf_vs1", key, val.Trim()));
+                }
                 else if (cl == "false" || cl == "0" || cl == "off" || cl == "disabled")
                     r.Add(Severity.Ok, cat, Loc.T("a.cf_vs0"));
             }
@@ -343,6 +351,14 @@ namespace Poe2Optimizer
                 noise.Add("Runic Ward");
             if (noise.Count >= 2)
                 r.Add(Severity.Info, cat, Loc.F("a.cf_noise", string.Join(", ", noise)));
+
+            var uiCpu = new List<string>();
+            if (ini.Find(new[] { "hide_all_filtered_ground_items" }, out sec, out key, out val) && val.Trim().Equals("false", StringComparison.OrdinalIgnoreCase))
+                uiCpu.Add(Loc.T("a.cf_ui_loot"));
+            if (ini.Find(new[] { "show_enemy_mini_life_bars" }, out sec, out key, out val) && val.Trim().Equals("true", StringComparison.OrdinalIgnoreCase))
+                uiCpu.Add(Loc.T("a.cf_ui_hp"));
+            if (uiCpu.Count > 0)
+                r.Add(Severity.Info, cat, Loc.F("a.cf_ui_cpu", string.Join(", ", uiCpu)));
 
             if (ini.Find(new[] { "networking_type" }, out sec, out key, out val) && val.Trim().Equals("lockstep", StringComparison.OrdinalIgnoreCase))
                 r.Add(Severity.Info, cat, Loc.T("a.cf_lock"));

@@ -180,7 +180,7 @@ namespace Poe2Optimizer
                 Title = Loc.T("tw.prio.t"),
                 Description = Loc.T("tw.prio.d"),
                 RequiresAdmin = true,
-                Recommended = r.CpuTier <= 3,
+                Recommended = r.CpuTier <= 3 || o.Profile == Profile.UltraPerf,
                 Apply = s =>
                 {
                     foreach (var n in names)

@@ -143,7 +143,9 @@ namespace Poe2Optimizer
                 return Loc.F("af.mask_first", keep, keep - 1);
             }
             if (n < 6) return Loc.F("af.mask_few", n);
-            return Loc.F("af.mask_skip2", n - 2, n - 1);
+            string desc = Loc.F("af.mask_skip2", n - 2, n - 1);
+            if (n <= 12) desc += " " + Loc.T("af.mask_12_warn");
+            return desc;
         }
 
         public static IntPtr MaskToIntPtr(ulong mask)

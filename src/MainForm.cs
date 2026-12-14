@@ -68,7 +68,9 @@ namespace Poe2Optimizer
         readonly ToolTip tip = new ToolTip { AutoPopDelay = 15000, InitialDelay = 250 };
 
         volatile bool monitoring, testing, throttleCancel;
-        bool suppressCalc, splitInit, userCleanScreen;
+        bool suppressCalc, splitInit, userCleanScreen, userMuteSfx;
+        static bool IsForceClean(Profile pr) { return pr == Profile.UltraPerf || pr == Profile.Endgame || pr == Profile.WeakPc; }
+        static bool IsForceMuteSfx(Profile pr) { return pr == Profile.UltraPerf || pr == Profile.WeakPc; }
         readonly List<Sample> monSamples = new List<Sample>();
 
         public MainForm() : this(null, null) { }
@@ -760,7 +762,7 @@ namespace Poe2Optimizer
             {
                 if (!suppressCalc)
                 {
-                    if (btnProfile.SelectedProfile == Profile.Endgame || btnProfile.SelectedProfile == Profile.WeakPc)
+                    if (IsForceClean(btnProfile.SelectedProfile))
                     {
                         if (!cbCleanScreen.Checked) { suppressCalc = true; cbCleanScreen.Checked = true; suppressCalc = false; return; }
                     }
@@ -771,7 +773,21 @@ namespace Poe2Optimizer
                 }
                 AutoCalc();
             };
-            cbMuteSfx.CheckedChanged += (s, e) => AutoCalc();
+            cbMuteSfx.CheckedChanged += (s, e) =>
+            {
+                if (!suppressCalc)
+                {
+                    if (IsForceMuteSfx(btnProfile.SelectedProfile))
+                    {
+                        if (!cbMuteSfx.Checked) { suppressCalc = true; cbMuteSfx.Checked = true; suppressCalc = false; return; }
+                    }
+                    else
+                    {
+                        userMuteSfx = cbMuteSfx.Checked;
+                    }
+                }
+                AutoCalc();
+            };
 
             btnApply = Btn(Loc.T("btn.apply"), PoeButtonStyle.Primary, async () => await DoApply());
             tip.SetToolTip(btnApply, Loc.T("btn.apply_tip"));
@@ -1635,7 +1651,8 @@ namespace Poe2Optimizer
         {
             suppressCalc = true;
             var pr = btnProfile.SelectedProfile;
-            cbCleanScreen.Checked = (pr == Profile.Endgame || pr == Profile.WeakPc) ? true : userCleanScreen;
+            cbCleanScreen.Checked = IsForceClean(pr) ? true : userCleanScreen;
+            cbMuteSfx.Checked = IsForceMuteSfx(pr) ? true : userMuteSfx;
             if (pr == Profile.LaptopCool) cbAnti.Checked = true;
             suppressCalc = false;
             AutoCalc();
@@ -1669,21 +1686,28 @@ namespace Poe2Optimizer
             switch (report.LastBottleneck)
             {
                 case Bottleneck.Cpu:
-                    targetProfile = (report.CpuTier <= 2 && report.MainGpu != null && report.MainGpu.Tier <= 2)
-                        ? Profile.WeakPc
-                        : Profile.Endgame;
+                    bool heavyCpu = (report.LastSnapshot != null && report.LastSnapshot.CpuMaxCoreAvg >= 90) || prevProfile == Profile.Endgame;
+                    targetProfile = heavyCpu
+                        ? Profile.UltraPerf
+                        : (report.CpuTier <= 2 && report.MainGpu != null && report.MainGpu.Tier <= 2)
+                            ? Profile.WeakPc
+                            : Profile.Endgame;
                     wantClean = true;
-                    if (report.LastSnapshot != null && report.LastSnapshot.CpuMaxCoreAvg >= 92)
+                    if (heavyCpu || (report.LastSnapshot != null && report.LastSnapshot.CpuMaxCoreAvg >= 88))
                         wantMute = true;
                     break;
                 case Bottleneck.Gpu:
-                    if (report.MainGpu != null && report.MainGpu.Tier <= 2)
+                    if (prevProfile == Profile.MaxFps || prevProfile == Profile.Vram8Gb)
+                        targetProfile = Profile.UltraPerf;
+                    else if (report.MainGpu != null && report.MainGpu.Tier <= 2)
                         targetProfile = Profile.WeakPc;
                     else if (targetProfile == Profile.Quality || targetProfile == Profile.Balanced)
                         targetProfile = Profile.MaxFps;
                     break;
                 case Bottleneck.Vram:
-                    if (report.MainGpu != null && report.MainGpu.VramMB > 0 && report.MainGpu.VramMB <= 8500)
+                    if (report.MainGpu != null && report.MainGpu.VramMB > 0 && report.MainGpu.VramMB < 6800)
+                        targetProfile = Profile.UltraPerf;
+                    else if (report.MainGpu != null && report.MainGpu.VramMB > 0 && report.MainGpu.VramMB <= 8500)
                         targetProfile = Profile.Vram8Gb;
                     else if (targetProfile == Profile.Quality)
                         targetProfile = Profile.Balanced;
@@ -1718,10 +1742,12 @@ namespace Poe2Optimizer
             suppressCalc = true;
             btnProfile.SelectedProfile = targetProfile;
             cbAnti.Checked = wantAnti;
-            cbCleanScreen.Checked = (targetProfile == Profile.Endgame || targetProfile == Profile.WeakPc) ? true : wantClean;
-            if (targetProfile != Profile.Endgame && targetProfile != Profile.WeakPc)
+            cbCleanScreen.Checked = IsForceClean(targetProfile) ? true : wantClean;
+            if (!IsForceClean(targetProfile))
                 userCleanScreen = cbCleanScreen.Checked;
-            cbMuteSfx.Checked = wantMute;
+            cbMuteSfx.Checked = IsForceMuteSfx(targetProfile) ? true : wantMute;
+            if (!IsForceMuteSfx(targetProfile))
+                userMuteSfx = cbMuteSfx.Checked;
             suppressCalc = false;
 
             Calc();

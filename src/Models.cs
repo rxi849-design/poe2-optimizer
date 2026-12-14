@@ -6,7 +6,7 @@ namespace Poe2Optimizer
     public enum Severity { Ok, Info, Warning, Critical }
     public enum Vendor { Unknown, Nvidia, Amd, Intel }
     public enum Bottleneck { Unknown, Gpu, Cpu, Vram, Ram, Thermal, Balanced }
-    public enum Profile { MaxFps, Balanced, Endgame, WeakPc, Vram8Gb, LaptopCool, Quality }
+    public enum Profile { MaxFps, Balanced, Endgame, WeakPc, Vram8Gb, LaptopCool, Quality, UltraPerf }
     public enum Lvl { Off, Low, Medium, High }
 
     public class Finding

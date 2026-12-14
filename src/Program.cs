@@ -40,6 +40,7 @@ namespace Poe2Optimizer
                     }
                     var o = new PlanOptions { AntiThrottle = r.IsLaptop };
                     if (Array.IndexOf(args, "--balanced") >= 0) o.Profile = Profile.Balanced;
+                    if (Array.IndexOf(args, "--ultra") >= 0) { o.Profile = Profile.UltraPerf; o.CleanScreen = true; o.MuteSfxCpu = true; }
                     var plan = GameOptimizer.BuildPlan(r, o);
                     var tw = SystemTweaks.Build(r, o, plan);
                     File.WriteAllText(repOut, Report.Build(r, plan, tw, null), new UTF8Encoding(true));
